@@ -107,13 +107,16 @@
     if (token && sheet) return Promise.resolve();
     return new Promise(ok => { waiting.push(ok); settle(); });
   }
-  let looking = null;
+  // Drive decides which sheet is the account's, once per page load: a sheet this browser
+  // remembers may be an old one, or belong to another account that signed in here before.
+  let looking = null, checked = false;
   async function settle() {
-    if (token && !sheet) {
-      looking = looking || findMine().catch(e => { console.warn('Could not look for your sheet:', e.message); return null; });
+    if (token && !checked) {
+      looking = looking || findMine().catch(e => { console.warn('Could not look for your sheet:', e.message); return undefined; });
       const found = await looking;
       looking = null;
-      if (found && !sheet) { useSheet(found); markMine(found.id); }
+      if (found !== undefined) checked = true;
+      if (found && found.id !== sheet?.id) { useSheet(found); markMine(found.id); }
     }
     if (!token || !sheet) return showSetup();
     setup.close();
