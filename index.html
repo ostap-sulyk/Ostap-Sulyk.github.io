@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Charts</title>
+<script>
+  // Storage can be blocked, so a failed read or write is treated as nothing saved.
+  const store = {
+    get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    set(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
+  };
+  const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+  // Set before the page is drawn, so a dark page never flashes white.
+  document.documentElement.dataset.theme = store.get('charts-theme') || (darkQuery.matches ? 'dark' : 'light');
+
+  // The page runs in Google's frame, which reports no safe areas. When that frame fills an iPhone's whole screen,
+  // the status bar and Safari's toolbar sit on top of it, so the page keeps clear of them itself.
+  function fitToScreen() {
+    const style = document.documentElement.style, tall = Math.max(screen.width, screen.height);
+    const full = /iPhone|iPod/.test(navigator.userAgent) && innerHeight > innerWidth && innerHeight >= tall - 1;
+    style.setProperty('--top', full ? (tall >= 852 ? 59 : tall >= 812 ? 47 : 20) + 'px' : 'env(safe-area-inset-top, 0px)');
+    style.setProperty('--bottom', full ? '84px' : 'env(safe-area-inset-bottom, 0px)');
+  }
+  fitToScreen();
+  addEventListener('resize', fitToScreen);
+</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.2/files/inter-latin-wght-normal.woff2" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/gridstack@14.1.1/dist/gridstack.min.css" integrity="sha384-XCzaytXkt/Mt4Vx1txhYI7wJGYtKckKTERRsWTwoAjEbMHnPP/hGxaIbv24wfHYD" crossorigin="anonymous">
+<style>
+  @font-face { font-family: Inter; font-weight: 100 900; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.2/files/inter-latin-wght-normal.woff2) format("woff2"); }
+  /* Registered as angles so they can be animated. */
+  @property --glint { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+  @property --metal { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+
+  /* Theme */
+  :root {
+    color-scheme: light;
+    --canvas: #f2f2f2; --surface: #f9f9f9; --field: #fff; --option: #fff;
+    --text: #000; --soft: rgba(0, 0, 0, .7); --faint: rgba(0, 0, 0, .6);
+    --fill: rgba(0, 0, 0, .08); --line: rgba(0, 0, 0, .08); --zero: rgba(0, 0, 0, .28);
+    --card-edge: linear-gradient(#fff, #fff); --card-shadow: 0 8px 24px rgba(0, 0, 0, .05);
+    --pill: linear-gradient(#fdfdfd, #f8f8f8 4.5%, #f4f4f4 13%, #f2f2f2 18%, #f2f2f2 35%, #f6f6f6 55%, #f6f6f6 83%, #fdfdfd); --pill-edge: linear-gradient(#fff, #fff);
+    --pill-shadow: -1.33px 0 0 -.83px #a0a0a0, 1.33px 0 0 -.83px #a0a0a0, 0 0 0 .5px #d0d0d0, 0 6.5px 6px .5px rgba(0, 0, 0, .02);
+    --lift: brightness(.97);
+    --strong: #0d0d0d; --on-strong: #fff;
+    --tip: #0d0d0d; --accent: #4a78cc; --good: #357941; --bad: #c02416; --warn: #8a5200;
+    --blue: #5b88d9; --green: #4fa865; --gold: #dba328; --loan: #a83a26; --up: #357941; --down: #c9382a;
+    --eit: #252525; --jepq: #4a3728; --cage: #7d4047; --xeqt: #cfcfcf; --extra: #7b8a5a;
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23555' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #0d0d0d; --surface: #1c1c1c; --field: rgba(255, 255, 255, .05); --option: #1c1c1c;
+    --text: #fff; --soft: rgba(255, 255, 255, .7); --faint: rgba(255, 255, 255, .55);
+    --fill: rgba(255, 255, 255, .1); --line: rgba(255, 255, 255, .09); --zero: rgba(255, 255, 255, .3);
+    --card-edge: linear-gradient(336.4deg, rgba(62, 63, 64, .5) 14.76%, rgba(62, 63, 64, .15) 51.14%, rgba(62, 63, 64, .5) 93.14%);
+    --pill: linear-gradient(#2d2d2d, #282828 3%, #232323 10%, #212121 20%, #202020 85%, #232323 93%, #2b2b2b); --pill-edge: linear-gradient(#5c5c5c, #464646 30%, #464646 70%, #5c5c5c);
+    --pill-shadow: none;
+    --lift: brightness(1.25);
+    --strong: #fff; --on-strong: #0d0d0d;
+    --tip: #333336; --accent: #7ba3ce; --good: #6dc382; --bad: #ff6f5e; --warn: #e5b567;
+    --green: #6dc382; --gold: #f0c04f; --loan: #e5553f; --up: #6dc382; --down: #ed4f3c;
+    /* The sheet's own ticker colours are too dark to see here, so these are lighter versions of them. */
+    --eit: #404046; --jepq: #a98263; --cage: #b9636d; --xeqt: #dedede; --extra: #94a56c;
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23bbb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  }
+
+  /* Page */
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  html { background: var(--canvas); }
+  body { font: 400 14px/20px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
+  main { padding: calc(12px + var(--top, 0px)) clamp(12px, 5vw, 110px) calc(32px + var(--bottom, 0px)); }
+  header { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px; }
+  header.arranging { position: sticky; top: var(--top, 0px); z-index: 20000; margin: 0 8px 4px; background: color-mix(in srgb, var(--canvas) 85%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: 0 0 16px 16px; }
+  #status, #hint { flex: 1; color: var(--soft); }
+  h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+  .num { font-variant-numeric: tabular-nums; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :is(.list, .plan, .fund) i { width: 10px; height: 10px; border-radius: 50%; }
+  i.mark { width: 14px; height: 14px; border-radius: 4px; }
+  :is(.list, .goal, .funds, .plan) small { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: .01em; color: var(--faint); }
+
+  /* Buttons */
+  button, select { font: inherit; font-weight: 500; letter-spacing: -.01em; color: var(--text); background: var(--pill) padding-box, var(--pill-edge) border-box; border: 1px solid transparent; border-radius: 999px; box-shadow: var(--pill-shadow); padding: 0 16px; min-height: 40px; cursor: pointer; transition: transform .07s, filter .15s, opacity .15s; }
+  button:hover:enabled, select:hover { filter: var(--lift); }
+  button:active:enabled { transform: scale(.97); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .5; cursor: default; }
+  select { appearance: none; -webkit-appearance: none; padding-right: 32px; background: var(--arrow) no-repeat right 11px center, var(--pill) padding-box, var(--pill-edge) border-box; }
+  select option { color: var(--text); background: var(--option); }
+  .save { color: var(--on-strong); background: var(--strong); box-shadow: none; }
+  .icon { display: grid; place-items: center; width: 40px; padding: 0; }
+  #arrange svg { width: 19px; height: 19px; }
+  #theme svg { width: 18px; height: 18px; fill: currentColor; }
+  [data-theme="light"] #theme .sun, [data-theme="dark"] #theme .moon { display: none; }
+
+  /* Grid and cards */
+  .grid-stack { visibility: hidden; border-radius: 16px; }
+  .grid-stack.ready { visibility: visible; }
+  .grid-stack.arranging { background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / calc(100% / var(--cols)) 100%, linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 35px; }
+  .grid-stack > .grid-stack-item > section.grid-stack-item-content { display: flex; flex-direction: column; overflow: hidden; color: inherit; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--card-edge) border-box; border: 1px solid transparent; border-radius: 16px; box-shadow: var(--card-shadow); padding: 14px 20px 18px; }
+  .grid-stack > :is(.ui-draggable-dragging, .ui-resizable-resizing) > section.grid-stack-item-content { box-shadow: 0 16px 40px rgba(0, 0, 0, .25); opacity: 1; }
+  .grid-stack > .grid-stack-placeholder > .placeholder-content { background: color-mix(in srgb, var(--accent) 14%, transparent); border: 2px dashed var(--accent); border-radius: 16px; }
+  .ready:not(.arranging) [gs-id]:not([gs-id="stats"]) > section { cursor: pointer; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin-bottom: 10px; }
+  .head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more, .head select { min-height: 30px; padding-block: 0; font-size: 13px; }
+  .more { padding-inline: 13px; }
+  .head select { padding-left: 13px; padding-right: 29px; }
+  .edit { display: grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
+  .edit svg { width: 16px; height: 16px; }
+  .plot { position: relative; flex: 1; min-width: 0; min-height: 0; }
+
+  /* Edit layout */
+  .arranging section.grid-stack-item-content { border: 1px dashed var(--accent) !important; user-select: none; -webkit-user-select: none; }
+  .arranging .head { cursor: grab; }
+  .arranging .head:active { cursor: grabbing; }
+  .arranging .head h2::before { content: "\283F"; margin-right: 8px; color: var(--accent); font-weight: 400; }
+  .arranging :is(.edit, .more, .minis) { display: none !important; }
+  /* Stretches the drag handle over the whole card. Phones keep the title bar only, so the page can still scroll. */
+  @media (min-width: 761px) { .arranging .head::after { content: ""; position: absolute; inset: 0; z-index: 5; } }
+  .grid-stack > .grid-stack-item > .ui-resizable-handle { display: grid !important; place-items: center; background: none; transform: none; }
+  .grid-stack-item > .ui-resizable-handle::before { content: none; }
+  .grid-stack-item > .ui-resizable-handle::after { content: ""; width: 10px; height: 10px; background: var(--canvas); border: 2px solid var(--accent); border-radius: 50%; }
+  .grid-stack-item > :is(.ui-resizable-n, .ui-resizable-s)::after { width: 34px; height: 6px; background: var(--accent); border: 0; border-radius: 3px; }
+  .grid-stack-item > :is(.ui-resizable-e, .ui-resizable-w)::after { width: 6px; height: 34px; background: var(--accent); border: 0; border-radius: 3px; }
+
+  /* Profit over time */
+  .toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .toggles button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .toggles i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid; }
+  .toggles button[data-name][aria-pressed="false"] { color: var(--faint); background: none; box-shadow: none; }
+  .toggles button[data-name][aria-pressed="false"] i { background: none !important; border-color: var(--faint) !important; }
+  .toggles .by { display: flex; gap: 2px; margin-left: auto; }
+  .toggles .by button { padding: 0 10px; border-radius: 8px; background: none; box-shadow: none; color: var(--faint); font-weight: 600; }
+  .toggles .by button[aria-pressed="true"] { color: var(--text); background: var(--fill); }
+
+  /* Key numbers */
+  .grid-stack > .grid-stack-item[gs-id="stats"] > section.grid-stack-item-content { padding-block: 12px; container-type: size; }
+  /* The title is there for screen readers only. Its bar stays, with no height, because it is what edit mode drags. */
+  [gs-id="stats"] .head { min-height: 0; margin: 0; }
+  .stats { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(8, minmax(max-content, 1fr)); gap: 8px; align-content: center; }
+  .stat { display: flex; align-items: center; gap: 7px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--fill); border-radius: 0 6px 6px 0; font-size: 15px; line-height: 22px; font-weight: 500; letter-spacing: -.01em; white-space: nowrap; cursor: help; -webkit-tap-highlight-color: transparent; }
+  .stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .stat svg { flex: none; width: 16px; height: 16px; color: var(--soft); }
+  .stat strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+  .stat .unit { margin-left: 2px; font-size: 12px; color: var(--faint); }
+  .stat .arrow { flex: none; font-size: 12px; color: color-mix(in srgb, var(--series) 85%, var(--text)); }
+  .stat .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--series); }
+  .stat.down strong { color: var(--bad); }
+  @container (max-width: 999px) { .stat .unit { display: none; } }
+  @container (max-width: 760px) { .stat { gap: 4px; padding-left: 7px; font-size: 14px; letter-spacing: -.02em; } }
+  #statTip { position: fixed; z-index: 30000; max-width: min(280px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 10px; background: var(--tip); color: #fff; font-size: 13px; line-height: 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); pointer-events: none; }
+  #statTip strong { display: block; font-weight: 600; }
+
+  /* Portfolio */
+  #toBuy { flex: none; color: var(--soft); font-size: 13px; white-space: nowrap; }
+  #toBuy strong { color: var(--text); font-weight: 500; }
+  [gs-id="mix"] .head { container-type: inline-size; }
+  @container (max-width: 380px) { #toBuy span { display: none; } }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; }
+  .split .plot { height: 100%; }
+  .list { align-self: center; display: grid; gap: 8px; max-height: 100%; overflow: auto; }
+  .list div { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 0 10px; font-weight: 600; }
+  .list strong { font-weight: 600; }
+  .list small { grid-column: 2 / -1; }
+  .list .buy { color: var(--good); }
+  .share { padding: 0 8px; border-radius: 99px; font-size: 12px; line-height: 20px; font-weight: 600; }
+  .share.on { color: var(--good); background: color-mix(in srgb, var(--good) 16%, transparent); }
+  .share.off { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  /* Unless the card is clearly wider than tall, the values go under the donut, two across. */
+  .grid-stack-item[gs-id="mix"] > section { container-type: size; }
+  @container (max-aspect-ratio: 11/10) and (min-height: 280px) {
+    .split { grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+    .split .list { width: 100%; max-width: 360px; justify-self: center; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px 36px; }
+  }
+
+  /* Progress to goals */
+  .grid-stack-item[gs-id="goals"] > section { container-type: size; }
+  /* Badges that don't fit wrap onto a second row, which the fixed height hides. */
+  [gs-id="goals"] .head h2 { flex: 0 1 auto; margin-right: auto; }
+  .head .minis { display: flex; flex: 0 1000000 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; height: 28px; min-height: 0; min-width: 28px; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; overflow: hidden; }
+  .minis:not([hidden]) + #openMilestones { display: none; }
+  .minis span { width: 28px; height: 28px; }
+  .minis canvas { display: block; width: 28px; height: 28px; }
+  .minis .glow { display: none; }
+  .goals { display: grid; gap: clamp(8px, 50cqh - 120px, 34px); align-content: center; flex: 1; min-height: 0; }
+  .goal { display: grid; grid-template: "name share" "bar bar" "amount amount" / 1fr auto; gap: 6px 12px; align-items: center; }
+  .goal strong { font-weight: 600; }
+  .goal strong:first-child { grid-area: name; }
+  .goal strong.num { grid-area: share; }
+  .goal small { grid-area: amount; }
+  .bar { grid-area: bar; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
+  .bar i { display: block; height: 100%; min-width: 8px; border-radius: 4px; background: var(--green); }
+  @container (max-height: 250px) { .goal { row-gap: 3px; } .bar { height: 6px; } }
+  @container (max-height: 130px) { .goal.tier { display: none; } }
+  @container (max-height: 200px) {
+    .goals { gap: 6px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    .goal { grid-column: 1 / -1; grid-template: "name bar amount share" auto; grid-template-columns: subgrid; }
+  }
+  @container (max-height: 200px) and (max-width: 380px) { .goal small { display: none; } }
+
+  /* Dialogs */
+  dialog { width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); margin: auto; padding: 22px; border: 1px solid transparent; border-radius: 24px; color: inherit; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--card-edge) border-box; box-shadow: 0 24px 70px rgba(0, 0, 0, .35); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  dialog h2 { font-size: 18px; line-height: 24px; margin-bottom: 14px; }
+  dialog label { display: block; font-weight: 500; }
+  dialog select { width: 100%; margin: 6px 0 14px; border-radius: 12px; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+  .box { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding: 0 12px; min-height: 42px; background: var(--field); border: 1px solid var(--fill); border-radius: 12px; color: var(--faint); font-weight: 400; }
+  .box:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .box input { flex: 1; width: 0; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .box.bad { border-color: var(--bad); }
+  .funds { display: grid; grid-template-columns: auto minmax(0, 1fr) 84px; gap: 10px 14px; align-items: center; }
+  .funds .box { margin-top: 0; }
+  .funds small { grid-column: 3; margin-bottom: -4px; letter-spacing: normal; }
+  .fund { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .funds .box.ticker { width: 96px; }
+  .fields .fund { grid-column: 1 / -1; margin-bottom: -8px; }
+  .addFund { margin-top: 12px; }
+  .note { margin-top: 14px; color: var(--faint); font-size: 13px; }
+  .error { margin-top: 12px; color: var(--bad); }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+  .actions button { padding: 0 20px; }
+
+  /* Plan a buy */
+  .plan { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto auto; align-items: center; gap: 12px 14px; margin-top: 18px; font-variant-numeric: tabular-nums; }
+  .plan .faint { color: var(--faint); }
+  .plan > :nth-child(5n+3), .plan > :nth-child(5n+4), .plan > :nth-child(5n) { text-align: right; }
+  .plan .after { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .plan .after small { min-width: 3ch; text-align: right; }
+  .plan small { line-height: 20px; letter-spacing: normal; }
+  .plan .total { grid-column: 1 / 3; font-weight: 600; }
+
+  /* Milestones */
+  #milestones { width: min(720px, calc(100vw - 24px)); padding: 24px; }
+  #milestones h2 { margin-bottom: 2px; }
+  #milestones h3 { margin: 24px 0 14px; font-size: 14px; font-weight: 600; }
+  #milestonesCount { color: var(--faint); }
+  .wall { display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 24px 14px; }
+  .badge { display: grid; justify-items: center; align-content: start; text-align: center; line-height: 1.35; }
+  .badge strong { font-weight: 600; text-wrap: balance; }
+  .badge small { margin-top: 2px; font-size: 12px; color: var(--soft); text-wrap: balance; }
+  .badge span { margin-top: 6px; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 500; background: var(--fill); color: var(--soft); }
+  .badge.done span { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .badge.lost span { background: color-mix(in srgb, #d99a2b 20%, transparent); color: var(--warn); }
+  .medal { position: relative; width: 100px; height: 100px; margin-bottom: 8px; }
+  .medal svg, .medal canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .medal circle { stroke: var(--fill); }
+  .medal circle + circle { stroke: var(--soft); }
+  .badge.lost circle + circle { stroke: #d97706; }
+  .badge:not(.done) canvas { inset: 8px; width: 84px; height: 84px; opacity: .55; filter: grayscale(1); }
+  .shiny { position: relative; animation: glint 9s linear infinite, metal 22s linear infinite; }
+  .shiny canvas { position: relative; }
+  .shiny :is(.glow, .chrome, .glow i) { position: absolute; inset: 0; pointer-events: none; }
+  .shiny :is(.chrome, .glow i) { -webkit-mask: var(--rim) center / 100% 100%; mask: var(--rim) center / 100% 100%; }
+  .shiny .chrome { background:
+    conic-gradient(from var(--glint), transparent 0deg 8deg, rgba(255, 80, 80, .7) 18deg, #fff 25deg 31deg, rgba(80, 170, 255, .7) 38deg, transparent 50deg 188deg, rgba(255, 196, 80, .65) 198deg, #fff 205deg 211deg, rgba(120, 110, 255, .65) 218deg, transparent 230deg),
+    conic-gradient(from var(--metal), #5a5a5e, #d8d8dd 38deg, #6e6e73 80deg, #f2f2f5 135deg, #5e5e63 185deg, #c4c4c9 230deg, #6a6a6f 280deg, #e6e6ea 325deg, #5a5a5e); }
+  .shiny .glow { filter: blur(5px); }
+  .shiny .glow i { background: conic-gradient(from var(--glint), transparent 0deg 2deg, #ff7878 16deg, #fff 28deg, #78b4ff 42deg, transparent 60deg 182deg, #ffd278 196deg, #fff 208deg, #8c82ff 222deg, transparent 240deg); transform: scale(1.04); }
+  [data-theme="light"] .shiny .glow i { background: conic-gradient(from var(--glint), transparent 0deg 2deg, #ff5a5a 16deg, #c9a8ff 28deg, #4a9dff 42deg, transparent 60deg 182deg, #ffb93d 196deg, #ff9fc0 208deg, #7468ff 222deg, transparent 240deg); }
+  @keyframes glint { to { --glint: 360deg; } }
+  @keyframes metal { to { --metal: -360deg; } }
+
+  @media (max-width: 760px) {
+    main { padding: calc(6px + var(--top, 0px)) 6px calc(24px + var(--bottom, 0px)); }
+    header { gap: 8px; }
+    header.arranging { flex-wrap: wrap; }
+    header button { min-height: 36px; padding: 0 12px; font-size: 13px; }
+    .icon { width: 36px; flex: none; }
+    #status { font-size: 13px; line-height: 18px; }
+    #hint { flex-basis: 100%; }
+    .grid-stack > .grid-stack-item > section.grid-stack-item-content { padding: 12px 14px 14px; }
+    .stats { grid-template-columns: repeat(4, minmax(max-content, 1fr)); }
+    .arranging [gs-id="stats"] .head { min-height: 22px; margin-bottom: 8px; }
+    .arranging [gs-id="stats"] h2 { position: static; width: auto; height: auto; clip-path: none; }
+    /* One column: only the height can change. */
+    .grid-stack > .grid-stack-item > .ui-resizable-handle:not(.ui-resizable-n, .ui-resizable-s) { display: none !important; }
+    .grid-stack > .grid-stack-item > :is(.ui-resizable-n, .ui-resizable-s) { height: 22px; }
+    #milestones { padding: 20px 14px; }
+    .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg hidden><symbol id="pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol></svg>
+<main>
+  <header>
+    <span id="status" role="status">Reading your sheet…</span><span id="hint" role="status" hidden></span>
+    <button id="resetLayout" hidden>Reset</button><button id="cancelLayout" hidden>Cancel</button><button class="save" id="saveLayout" hidden>Save layout</button>
+    <button class="icon" id="arrange" type="button" aria-label="Edit layout" title="Edit layout" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/></svg></button>
+    <button id="refresh" disabled>Refresh</button>
+    <button class="icon" id="theme" type="button"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 14.6A9 9 0 0 1 9.4 3.3a.6.6 0 0 0-.8-.7 10 10 0 1 0 12.8 12.8.6.6 0 0 0-.7-.8z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </header>
+  <div class="grid-stack" id="grid">
+    <div class="grid-stack-item" gs-id="profit"><section class="grid-stack-item-content">
+      <div class="head"><h2>Profit over time</h2><button class="edit" type="button" aria-label="Edit Profit over time" title="Edit Profit over time"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="toggles" id="toggles" role="group" aria-label="Show in this chart"></div>
+      <div class="plot"><canvas id="profit" role="img" aria-label="Charges, dividends and profit by month, with projected months"></canvas></div>
+    </section></div>
+    <div class="grid-stack-item" gs-id="stats"><section class="grid-stack-item-content">
+      <div class="head"><h2 class="sr">Key numbers</h2></div>
+      <div class="stats" id="stats"></div>
+    </section></div>
+    <div class="grid-stack-item" gs-id="assets"><section class="grid-stack-item-content">
+      <div class="head"><h2>Assets vs liability</h2><button class="edit" type="button" aria-label="Edit Assets vs liability" title="Edit Assets vs liability"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="plot"><canvas id="assets" role="img" aria-label="Portfolio and loan by month"></canvas></div>
+    </section></div>
+    <div class="grid-stack-item" gs-id="dips"><section class="grid-stack-item-content">
+      <div class="head"><h2>DipFinder</h2><select id="period" aria-label="DipFinder period"><option>1W</option><option>1M</option><option>3M</option><option>6M</option><option>1Y</option></select><button class="edit" type="button" aria-label="Edit your stocks" title="Edit your stocks"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="plot"><canvas id="dips" role="img" aria-label="Price change of each ticker over the chosen period"></canvas></div>
+    </section></div>
+    <div class="grid-stack-item" gs-id="mix"><section class="grid-stack-item-content">
+      <div class="head"><h2>Portfolio</h2><span id="toBuy" class="num" hidden></span><button class="more" id="openPlanner" type="button">Plan a buy</button><button class="edit" type="button" aria-label="Edit Portfolio" title="Edit Portfolio"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="split"><div class="plot"><canvas id="mix" role="img" aria-label="Share of the portfolio in each ticker"></canvas></div><div class="list" id="mixList"></div></div>
+    </section></div>
+    <div class="grid-stack-item" gs-id="goals"><section class="grid-stack-item-content">
+      <div class="head"><h2>Progress to goals</h2><button class="minis" id="minis" type="button" hidden></button><button class="more" id="openMilestones" type="button" hidden>Milestones</button><button class="edit" type="button" aria-label="Edit Progress to goals" title="Edit Progress to goals"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="goals" id="goals"></div>
+    </section></div>
+  </div>
+</main>
+<div id="statTip" role="tooltip" hidden></div>
+<dialog id="editor" aria-labelledby="editorTitle"><form id="editorForm" novalidate autocomplete="off">
+  <h2 id="editorTitle"></h2>
+  <div id="editorBody"></div>
+  <p class="note" id="editorNote"></p>
+  <p class="error" id="editorError" role="alert" hidden></p>
+  <div class="actions"><button type="button" id="editorCancel">Cancel</button><button class="save" id="editorSave">Save to sheet</button></div>
+</form></dialog>
+<dialog id="planner" aria-labelledby="plannerTitle">
+  <h2 id="plannerTitle">Plan a buy</h2>
+  <label>Amount to invest<span class="box"><span>$</span><input id="planAmount" inputmode="decimal" autocomplete="off"></span></label>
+  <div class="plan" id="planBody"></div>
+  <p class="note" id="planNote"></p>
+  <div class="actions"><button class="save" type="button" id="plannerClose">Close</button></div>
+</dialog>
+<dialog id="milestones" aria-labelledby="milestonesTitle">
+  <h2 id="milestonesTitle">Milestones</h2>
+  <p id="milestonesCount"></p>
+  <div id="milestonesBody"></div>
+  <div class="actions"><button class="save" type="button" id="milestonesClose">Close</button></div>
+</dialog>
+<script src="config.js"></script>
+<script src="sheets.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gridstack@14.1.1/dist/gridstack-all.js" integrity="sha384-b5ZTKQ+d8wehuAdvX54hErNU1RoQ2eQ2MALVaAZBlbmOQqR4B0gplrn+oyMlFCiv" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous"></script>
+<script>
+  /* ---------- Basics ---------- */
+
+  const $ = id => document.getElementById(id);
+  const root = document.documentElement;
+  const charts = {};
+  let data, derived = {};
+  // Lists built from the sheet are worked out once per read, not on every hover and redraw.
+  const once = (key, make) => key in derived ? derived[key] : (derived[key] = make());
+
+  const money = (v, digits = 2) => (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-CA', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const percent = (v, digits = 1) => (v * 100).toFixed(digits) + '%';
+  const count = n => n.toLocaleString('en-CA');
+  const round = (v, digits) => v === null ? null : Number(v.toFixed(digits));
+  // null means blank. NaN means unclear, such as "53,81", which could be 53.81 or 5,381.
+  function parseAmount(text) {
+    const t = text.replace(/[\s$%]/g, '');
+    if (!t) return null;
+    return /^-?(\d+|\d{1,3}(,\d{3})+)?(\.\d*)?$/.test(t) && /\d/.test(t) ? Number(t.replace(/,/g, '')) : NaN;
+  }
+
+  function add(parent, tag, text, className) {
+    const node = parent.appendChild(document.createElement(tag));
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function clear(node) { node.textContent = ''; return node; }
+  function addSvg(parent, tag, attributes) {
+    const node = parent.appendChild(document.createElementNS('http://www.w3.org/2000/svg', tag));
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    return node;
+  }
+
+  /* ---------- Theme ---------- */
+
+  // Canvas can't use CSS variables, so paint() copies the current theme's colours here.
+  const palette = {};
+  function paint() {
+    const css = getComputedStyle(root), color = name => css.getPropertyValue('--' + name).trim();
+    for (const name of ['blue', 'green', 'gold', 'loan', 'up', 'down', 'extra', 'text', 'faint', 'line', 'zero', 'surface']) palette[name] = color(name);
+    palette.funds = { 'EIT.UN': color('eit'), JEPQ: color('jepq'), CAGE: color('cage'), XEQT: color('xeqt') };
+    Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+    Object.assign(Chart.defaults.plugins.tooltip, { backgroundColor: color('tip'), cornerRadius: 10, padding: 10, boxPadding: 4 });
+    const label = root.dataset.theme === 'dark' ? 'Switch to light' : 'Switch to dark';
+    $('theme').title = label;
+    $('theme').setAttribute('aria-label', label);
+  }
+  function setTheme(name) {
+    root.dataset.theme = name;
+    paint();
+    if (data) show();
+  }
+  const fundColor = f => palette.funds[f.ticker] || palette.extra;
+  function fundMark(parent, ticker, color) {
+    const box = add(parent, 'i', undefined, 'mark');
+    box.style.background = color;
+    return box;
+  }
+
+  /* ---------- Layout ---------- */
+
+  const ROW = 35; // Height of a grid row in pixels.
+  // Each item is [id, x, y, width, height] in grid cells.
+  const LAYOUTS = {
+    wide: { columns: 12, minW: 3, items: [['profit', 0, 0, 12, 12], ['stats', 0, 12, 12, 2], ['assets', 0, 14, 6, 10], ['dips', 6, 14, 6, 10], ['mix', 0, 24, 6, 10], ['goals', 6, 24, 6, 10]] },
+    phone: { columns: 1, minW: 1, items: [['profit', 0, 0, 1, 12], ['stats', 0, 12, 1, 3], ['assets', 0, 15, 1, 10], ['dips', 0, 25, 1, 10], ['mix', 0, 35, 1, 10], ['goals', 0, 45, 1, 8]] }
+  };
+  const phone = matchMedia('(max-width: 760px)');
+  let grid;
+  const mode = () => phone.matches ? 'phone' : 'wide';
+  const layoutKey = () => 'charts-layout-' + mode();
+  const standardLayout = () => LAYOUTS[mode()].items.map(([id, x, y, w, h]) => ({ id, x, y, w, h }));
+  const arranging = () => $('grid').classList.contains('arranging');
+
+  function savedLayout() {
+    try {
+      const saved = JSON.parse(store.get(layoutKey())), items = saved.items || saved, wide = mode() === 'wide';
+      // The first layouts were saved as a bare list, on a wide grid of 6 columns instead of 12.
+      if (!saved.items && wide) items.forEach(i => { i.x *= 2; i.w *= 2; });
+      const size = standardLayout().find(i => i.id === 'stats'), stats = items.find(i => i.id === 'stats');
+      const fit = () => {
+        const end = stats.y + stats.h, spare = stats.h - size.h;
+        stats.h = size.h;
+        if (stats.w === LAYOUTS[mode()].columns) items.forEach(i => { if (i.y >= end) i.y -= spare; });
+      };
+      // Rows used to be twice as tall, and Key numbers was first released taller than it is now.
+      if (saved.row !== ROW) {
+        const shrink = stats && (wide ? [2, 3] : [4, 6]).includes(stats.h);
+        items.forEach(i => { i.y *= 2; i.h *= 2; });
+        if (shrink) fit();
+      }
+      // Key numbers became one line. A card still at an earlier standard height takes the new one, once.
+      else if (!saved.oneLine && stats && (wide ? [3] : [6, 7]).includes(stats.h)) fit();
+      // Layouts saved before Key numbers existed get it at the bottom.
+      if (!stats) {
+        size.y = Math.max(0, ...items.map(i => i.y + i.h));
+        items.push(size);
+      }
+      const ids = items.map(i => i.id).sort().join();
+      const whole = items.every(i => [i.x, i.y, i.w, i.h].every(Number.isInteger));
+      return whole && ids === 'assets,dips,goals,mix,profit,stats' ? items : null;
+    } catch { return null; }
+  }
+  function place(items) {
+    const layout = LAYOUTS[mode()];
+    grid.setAnimation(false); // Otherwise the charts fly in on every visit.
+    $('grid').style.setProperty('--cols', layout.columns);
+    grid.column(layout.columns, 'none');
+    grid.engine.nodes.forEach(n => grid.update(n.el, { minH: { goals: 4, stats: 2 }[n.id] || 8, minW: layout.minW }));
+    grid.load(items, false);
+  }
+  const placeSaved = () => place(savedLayout() || standardLayout());
+
+  // Where every card goes when one is resized. Cards above or beside it shrink to make room; cards below move down.
+  function makeRoom(start, id, to, pulled) {
+    const columns = LAYOUTS[mode()].columns, card = start.find(n => n.id === id);
+    const fromLeft = pulled.includes('w'), fromTop = pulled.includes('n');
+    const right = card.x + card.w, bottom = card.y + card.h;
+    const w = Math.min(Math.max(card.minW, to.w), fromLeft ? right : columns - card.x);
+    const h = fromTop ? Math.min(Math.max(card.minH, to.h), bottom) : Math.max(card.minH, to.h);
+    const me = { id, w, h, x: fromLeft ? right - w : card.x, y: fromTop ? bottom - h : card.y };
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const others = start.filter(n => n.id !== id).map(n => ({ ...n }));
+    const above = others.filter(n => n.y + n.h <= card.y && n.x < me.x + me.w && me.x < n.x + n.w);
+    above.forEach(n => { me.y = Math.max(me.y, n.y + Math.min(n.minH, n.h)); });
+    if (fromTop) me.h = bottom - me.y;
+    above.forEach(n => { n.h = Math.min(n.h, me.y - n.y); });
+    others.forEach(n => {
+      if (!hits(n, me) || n.y >= bottom) return;
+      const left = n.x < card.x, room = left ? me.x - n.x : n.x + n.w - me.x - me.w;
+      if (room < n.minW) return;
+      if (!left) n.x = me.x + me.w;
+      n.w = room;
+    });
+    const placed = [me], order = (a, b) => a.y - b.y || a.x - b.x;
+    others.sort(order).forEach(n => {
+      for (let hit; (hit = placed.find(p => p !== n && hits(n, p)));) n.y = hit.y + hit.h;
+      placed.push(n);
+    });
+    placed.sort(order).forEach(n => {
+      while (n.y > 0 && !placed.some(p => p !== n && hits(p, { ...n, y: n.y - 1 }))) n.y--;
+    });
+    return placed;
+  }
+  function resizeGently() {
+    const engine = grid.engine, start = engine.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, minW: n.minW || 1, minH: n.minH || 1 }));
+    engine.moveNodeCheck = (node, to) => {
+      let moved = false;
+      for (const spot of makeRoom(start, node.id, to, node._event.resizeDir || '')) {
+        const n = engine.nodes.find(x => x.id === spot.id);
+        if (n.x === spot.x && n.y === spot.y && n.w === spot.w && n.h === spot.h) continue;
+        Object.assign(n, { x: spot.x, y: spot.y, w: spot.w, h: spot.h, _dirty: true });
+        moved = true;
+      }
+      if (moved) engine._notify();
+      return moved;
+    };
+  }
+
+  function arrange(on) {
+    $('grid').classList.toggle('arranging', on);
+    document.querySelector('header').classList.toggle('arranging', on);
+    for (const id of ['hint', 'resetLayout', 'cancelLayout', 'saveLayout']) $(id).hidden = !on;
+    for (const id of ['status', 'arrange', 'refresh']) $(id).hidden = on;
+    $('hint').textContent = !on ? '' : phone.matches ? 'Drag a title to move a card. Pull its top or bottom edge to resize it.' : 'Drag a card to move it. Pull any edge or corner to resize it.';
+    grid.setStatic(!on);
+    grid.setAnimation(on);
+  }
+  function saveLayout() {
+    const items = grid.engine.nodes.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
+    if (!store.set(layoutKey(), JSON.stringify({ columns: LAYOUTS[mode()].columns, row: ROW, oneLine: true, items }))) {
+      $('hint').textContent = "This browser won't let the page save your layout.";
+      return;
+    }
+    arrange(false);
+    $('arrange').focus();
+  }
+  function startGrid() {
+    grid = GridStack.init({ column: LAYOUTS[mode()].columns, cellHeight: ROW, margin: 8, handle: '.head', animate: false, staticGrid: true,
+      alwaysShowResizeHandle: true, resizable: { handles: 'all' } }, $('grid'));
+    // GridStack's own resizing throws the neighbours out of the way instead of shrinking them.
+    grid.on('resizestart', resizeGently);
+    grid.on('resizestop', () => { delete grid.engine.moveNodeCheck; });
+    phone.addEventListener('change', () => { if (arranging()) arrange(false); placeSaved(); });
+    $('arrange').onclick = () => { arrange(true); $('saveLayout').focus({ preventScroll: true }); };
+    $('saveLayout').onclick = saveLayout;
+    $('cancelLayout').onclick = () => { arrange(false); placeSaved(); $('arrange').focus(); };
+    $('resetLayout').onclick = () => { place(standardLayout()); grid.setAnimation(true); };
+    placeSaved();
+  }
+
+  /* ---------- Months and projections ---------- */
+
+  // The sheet has rows ready for months that are still empty.
+  const drawn = () => once('drawn', () => data.months.filter(m => [m.loan, m.portfolio, m.charges, m.dividends].some(v => v !== null)));
+  const column = key => drawn().map(m => m[key]);
+  const sixMonthsAhead = () => once('sixMonths', () => withAhead(() => 6));
+  const sixYearsAhead = () => once('sixYears', () => withAhead(month => 12 - month + 6 * 12));
+  const monthNumber = id => { const [year, month] = id.split('-').map(Number); return year * 12 + month - 1; };
+  const monthName = n => new Date(Math.floor(n / 12), n % 12, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  const owed = () => data.goals.find(g => g.name === 'Loan').current || 0;
+  const rate = tier => percent(tier.rate, 2);
+
+  // The logged months plus a projection that follows the sheet's own rule: today's charges, with each month's profit reinvested.
+  function withAhead(length) {
+    const rows = drawn().map(m => ({ projCharges: null, projDividends: null, projProfit: null, ...m }));
+    const last = rows.findLast(m => m.profit !== null), a = data.ahead;
+    if (!last || a.charges === null || a.dividends === null) return rows;
+    last.projProfit = last.profit; // Joins the projected line to the real one.
+    const [year, month] = last.id.split('-').map(Number);
+    let invested = 0;
+    for (let i = 0; i < length(month); i++) {
+      const date = new Date(year, month + i, 1), id = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      let row = rows.find(m => m.id === id);
+      if (!row) rows.push(row = { id, month: date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }), loan: null, portfolio: null, charges: null, dividends: null, profit: null });
+      row.projCharges = a.charges;
+      row.projDividends = a.dividends + invested * (a.yield || 0) / 12;
+      row.projProfit = row.projCharges + row.projDividends;
+      invested += Math.max(0, row.projProfit);
+    }
+    return rows;
+  }
+
+  // Chart.js draws a [from, to] pair as a floating bar, which puts projected months on top of the logged ones.
+  const years = () => once('years', () => {
+    const list = [], cents = v => Math.round(v * 100) / 100;
+    for (const m of sixYearsAhead()) {
+      const real = m.profit !== null;
+      if (!real && m.projProfit === null) continue;
+      let y = list.at(-1);
+      const name = m.id.slice(0, 4);
+      if (!y || y.month !== name) list.push(y = { month: name, logged: 0, coming: 0, charges: 0, dividends: 0, moreCharges: 0, moreDividends: 0 });
+      if (real) { y.logged++; y.charges += m.charges || 0; y.dividends += m.dividends || 0; }
+      else { y.coming++; y.moreCharges += m.projCharges || 0; y.moreDividends += m.projDividends || 0; }
+    }
+    list.forEach((y, i) => {
+      const c = cents(y.charges), d = cents(y.dividends), more = cents(y.moreCharges + y.moreDividends), next = list[i + 1];
+      y.profit = y.logged ? cents(c + d) : null;
+      y.charges = y.logged ? c : null;
+      y.dividends = y.logged ? d : null;
+      y.projCharges = y.coming ? [c, cents(c + y.moreCharges)] : null;
+      y.projDividends = y.coming ? [d, cents(d + y.moreDividends)] : null;
+      y.moreProfit = more;
+      y.projProfit = y.coming ? cents(c + d + more) : next && next.coming ? y.profit : null;
+    });
+    return list;
+  });
+
+  /* ---------- Chart pieces ---------- */
+
+  function draw(id, config) {
+    charts[id]?.destroy();
+    config.options = { responsive: true, maintainAspectRatio: false, animation: false, ...config.options };
+    charts[id] = new Chart($(id), config);
+  }
+  function axes(format) {
+    return {
+      x: { grid: { display: false }, border: { display: false }, ticks: { color: palette.faint, maxRotation: 0, autoSkipPadding: 12 } },
+      y: { border: { display: false }, grid: { color: c => c.tick.value === 0 ? palette.zero : palette.line }, ticks: { color: palette.faint, maxTicksLimit: 7, callback: format } }
+    };
+  }
+  function legend() {
+    return { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxHeight: 7, padding: 14, color: palette.faint, sort: (a, b) => a.datasetIndex - b.datasetIndex } };
+  }
+  function moneyTip() {
+    return {
+      // The projected line starts at the last logged month, which already shows its real profit.
+      filter: t => t.raw !== null && !(t.dataset.label === 'Projected profit' && sixMonthsAhead()[t.dataIndex].profit !== null),
+      callbacks: { label: t => ` ${t.dataset.label}: ${money(t.raw)}` }
+    };
+  }
+  function bars(label, key, color, projected) {
+    return { type: 'bar', label, key, data: column(key), grouped: false, order: 2, maxBarThickness: 26, barPercentage: .55,
+      backgroundColor: color + (projected ? '1f' : '59'), borderColor: color, borderWidth: projected ? 0 : 1, dashed: projected && color,
+      borderRadius: 4, borderSkipped: false };
+  }
+  function line(label, key, color, more) {
+    return { type: 'line', label, key, data: column(key), borderColor: color, backgroundColor: color, borderWidth: 2,
+      pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 12, cubicInterpolationMode: 'monotone', order: 1, ...more };
+  }
+  function dotted(color) {
+    const scale = devicePixelRatio || 1, tile = document.createElement('canvas'), c = tile.getContext('2d');
+    tile.width = tile.height = Math.round(5 * scale);
+    c.fillStyle = color + '70';
+    c.beginPath(); c.arc(tile.width / 2, tile.width / 2, .8 * scale, 0, 7); c.fill();
+    const pattern = c.createPattern(tile, 'repeat');
+    pattern.setTransform(new DOMMatrix().scale(1 / scale));
+    return pattern;
+  }
+  function textStyle(ctx, font) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = font;
+    ctx.fillStyle = palette.text;
+  }
+
+  // Chart.js has no dashed outline for bars, so projected months get theirs here.
+  const dashedBars = { id: 'dashedBars', afterDatasetsDraw(chart) {
+    const ctx = chart.ctx;
+    chart.data.datasets.forEach((set, i) => {
+      if (!set.dashed || !chart.isDatasetVisible(i)) return;
+      ctx.save();
+      ctx.strokeStyle = set.dashed;
+      ctx.setLineDash([4, 3]);
+      chart.getDatasetMeta(i).data.forEach((bar, j) => {
+        if (set.data[j] === null) return;
+        ctx.beginPath();
+        ctx.roundRect(bar.x - bar.width / 2, Math.min(bar.y, bar.base), bar.width, Math.abs(bar.base - bar.y), 4);
+        ctx.stroke();
+      });
+      ctx.restore();
+    });
+  } };
+  const dipLabels = { id: 'dipLabels', afterDatasetsDraw(chart) {
+    const ctx = chart.ctx, values = chart.data.datasets[0].data;
+    textStyle(ctx, '600 13px Inter, system-ui, sans-serif');
+    chart.getDatasetMeta(0).data.forEach((bar, i) => {
+      if (values[i] !== null) ctx.fillText(percent(values[i]), bar.x, values[i] < 0 ? bar.y + 17 : bar.y - 7);
+    });
+    ctx.restore();
+  } };
+  const yearLabels = { id: 'yearLabels', afterDatasetsDraw(chart) {
+    const rows = years(), at = chart.data.datasets.findIndex(s => s.label === 'Projected profit');
+    if (!chart.isDatasetVisible(at) || chart.chartArea.width / rows.length < 52) return;
+    const ctx = chart.ctx;
+    textStyle(ctx, '600 13px Inter, system-ui, sans-serif');
+    ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = palette.surface;
+    rows.forEach((y, i) => {
+      const v = y.coming ? y.projProfit : y.profit, text = money(v, 0);
+      const x = chart.scales.x.getPixelForValue(i), top = chart.scales.y.getPixelForValue(v) - 10;
+      ctx.strokeText(text, x, top);
+      ctx.fillText(text, x, top);
+    });
+    ctx.restore();
+  } };
+
+  /* ---------- Profit over time ---------- */
+
+  const SERIES = [['Charges', 'blue'], ['Dividends', 'green'], ['Profit', 'gold']];
+  const shown = { Charges: true, Dividends: true, Profit: true };
+  let byYear = store.get('charts-profit-by') === 'Years';
+  const seriesOf = set => SERIES.find(([name]) => set.label.toLowerCase().endsWith(name.toLowerCase()))?.[0];
+
+  function yearTip() {
+    const rows = years(), months = (n, what) => n ? `${n} ${n === 1 ? 'month' : 'months'} ${what}` : '';
+    return {
+      filter: t => t.raw !== null && !(t.dataset.label === 'Projected profit' && !rows[t.dataIndex].coming),
+      callbacks: {
+        title: items => {
+          const y = items.length && rows[items[0].dataIndex];
+          return y ? y.month + ': ' + [months(y.logged, 'logged'), months(y.coming, 'projected')].filter(Boolean).join(', ') : '';
+        },
+        label: t => {
+          const v = t.dataset.label === 'Projected profit' ? rows[t.dataIndex].moreProfit : Array.isArray(t.raw) ? t.raw[1] - t.raw[0] : t.raw;
+          return ` ${t.dataset.label}: ${money(v)}`;
+        }
+      }
+    };
+  }
+  function drawProfit() {
+    const rows = byYear ? years() : sixMonthsAhead(), dots = byYear ? { pointRadius: 4, pointHoverRadius: 6 } : {};
+    const { blue, green, gold } = palette;
+    const datasets = [
+      bars('Charges', 'charges', blue), bars('Dividends', 'dividends', green),
+      line('Profit', 'profit', gold, { fill: 'origin', backgroundColor: gold + '4d', pointBackgroundColor: gold, ...dots }),
+      bars('Projected charges', 'projCharges', blue, true), bars('Projected dividends', 'projDividends', green, true),
+      line('Projected profit', 'projProfit', gold, { borderDash: [6, 4], backgroundColor: 'transparent', ...dots })
+    ];
+    for (const set of datasets) {
+      set.data = rows.map(r => r[set.key]);
+      if (byYear && set.type === 'bar') set.maxBarThickness = 64;
+    }
+    draw('profit', { plugins: byYear ? [dashedBars, yearLabels] : [dashedBars], data: { labels: rows.map(r => r.month), datasets },
+      options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => money(v, 0)), plugins: { legend: { display: false }, tooltip: byYear ? yearTip() : moneyTip() } } });
+    applyShown();
+  }
+  function toggle(name) {
+    const names = Object.keys(shown), on = names.filter(n => shown[n]);
+    if (on.length === names.length) names.forEach(n => { shown[n] = n === name; });
+    else shown[name] = !shown[name];
+    if (!names.some(n => shown[n])) names.forEach(n => { shown[n] = true; });
+    applyShown();
+  }
+  function applyShown() {
+    charts.profit.data.datasets.forEach((set, i) => charts.profit.setDatasetVisibility(i, shown[seriesOf(set)]));
+    charts.profit.update();
+    $('toggles').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', shown[b.dataset.name]));
+  }
+  function startToggles() {
+    for (const [name, color] of SERIES) {
+      const b = add($('toggles'), 'button'), swatch = add(b, 'i');
+      b.type = 'button'; b.dataset.name = name; b.setAttribute('aria-pressed', 'true');
+      swatch.style.background = `color-mix(in srgb, var(--${color}) 35%, transparent)`;
+      swatch.style.borderColor = `var(--${color})`;
+      add(b, 'span', name);
+      b.onclick = () => toggle(name);
+    }
+    const group = add($('toggles'), 'div', undefined, 'by');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Group by');
+    for (const name of ['Months', 'Years']) {
+      const b = add(group, 'button', name);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', (name === 'Years') === byYear);
+      b.onclick = () => {
+        byYear = name === 'Years';
+        store.set('charts-profit-by', name);
+        group.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+        if (data) drawProfit();
+      };
+    }
+  }
+
+  /* ---------- Key numbers ---------- */
+
+  // Each item is { label, value, unit, note for the tooltip, down: true to colour the value, icon, or color and dir for a trend arrow }.
+  function keyNumbers() {
+    const none = '–', now = monthNumber(data.thisMonth), loan = owed(), a = data.ahead;
+    const sum = (rows, key) => rows.reduce((n, m) => n + m[key], 0);
+    // The month in progress is left out, and so are months before the first dividend: both would drag the averages down.
+    let full = data.months.filter(m => m.id < data.thisMonth && m.charges !== null && m.dividends !== null);
+    full = full.slice(Math.max(0, full.findIndex(m => m.dividends > 0)));
+
+    const recent = full.slice(-9), average = recent.length && sum(recent, 'profit') / recent.length;
+    const averageTile = recent.length
+      ? { label: 'Average profit', value: money(average, 0), unit: '/mo', down: average < 0, icon: 'average',
+          note: 'Profit per month, averaged over ' + (recent.length === 1 ? 'the last full month.' : `the last ${recent.length} full months.`) }
+      : { label: 'Average profit', value: none, note: 'Needs a full month', icon: 'average' };
+
+    // Each series grows at its compound monthly rate over up to 12 full months, starting from the sheet's figures for this month.
+    // The fit weighs each month by 0.85 per month of age, so the last 4 months count for more than the 8 before them.
+    const recentYear = full.slice(-12), soon = now + 12;
+    const growth = value => {
+      const pts = recentYear.map(m => ({ x: monthNumber(m.id), y: Math.log(value(m)), w: .85 ** (now - 1 - monthNumber(m.id)) })).filter(p => isFinite(p.y));
+      if (pts.length < 2) return null;
+      const weigh = f => pts.reduce((t, p) => t + p.w * f(p), 0), weight = sum(pts, 'w');
+      const mx = weigh(p => p.x) / weight, my = weigh(p => p.y) / weight;
+      return Math.exp(weigh(p => (p.x - mx) * (p.y - my)) / weigh(p => (p.x - mx) ** 2)) - 1;
+    };
+    // A curve gives a series' monthly amount t months from now. Profit can be zero or negative, which a growth rate can't
+    // describe, so its curve is the dividends curve minus the charges curve.
+    const curve = (start, value) => {
+      const r = growth(value);
+      return r === null || !start ? null : t => start * (1 + r) ** t;
+    };
+    const latest = full.at(-1) || {};
+    const dividends = curve(a.dividends !== null ? a.dividends : latest.dividends, m => m.dividends);
+    const charges = curve(Math.abs(a.charges !== null ? a.charges : latest.charges || 0), m => Math.abs(m.charges));
+    const profit = dividends && charges && (t => dividends(t) - charges(t));
+    const trendTile = (name, color, at) => {
+      if (!at) return { label: name, value: none, note: 'Needs 2 full months', color };
+      const from = at(0), to = at(12), change = to - from, monthly = from > 0 && to > 0 ? (to / from) ** (1 / 12) - 1 : null;
+      const sign = (monthly ?? change) < 0 ? '−' : '+';
+      return { label: name, value: sign + (monthly === null ? money(Math.abs(change), 0) : percent(Math.abs(monthly))), unit: '/mo', color,
+        dir: Math.abs(change) < .5 ? 'flat' : change > 0 ? 'up' : 'down',
+        note: `Expected growth per month: ${money(from, 0)} a month now, ${money(to, 0)} by ${monthName(soon)}. From the trend of the last ${recentYear.length} full months, recent months weighted most.` };
+    };
+    const list = [trendTile('Profit', 'gold', profit), trendTile('Dividends', 'green', dividends), trendTile('Charges', 'blue', charges), averageTile];
+
+    const logged = data.months.filter(m => m.charges !== null || m.dividends !== null);
+    if (logged.length) {
+      const earned = sum(logged, 'dividends'), paid = -sum(logged, 'charges'), span = `${logged[0].month} to ${logged.at(-1).month}`;
+      list.push({ label: 'Dividends earned', value: money(earned, 0), unit: 'in', color: 'green',
+        note: `${money(earned)} of dividends logged in your sheet, ${span}. After ${money(paid)} of interest, ${money(earned - paid)} is left.` });
+      list.push({ label: 'Interest paid', value: money(paid, 0), unit: 'out', color: 'blue',
+        note: `${money(paid)} of margin interest logged in your sheet, ${span}.` + (paid > 0 ? ` Dividends have covered it ${(earned / paid).toFixed(1)}×.` : '') });
+    }
+
+    if (a.charges === null || a.dividends === null || !loan) return list;
+    const out = -a.charges * 12, income = a.dividends * 12, room = (income - out) / loan;
+    list.push({ label: 'Rate cushion', value: (room * 100).toFixed(2), unit: 'pts', down: room < 0, icon: 'cushion',
+      note: `How far the interest rate can rise before dividends stop covering it. You pay ${percent(out / loan, 2)}; dividends cover up to ${percent(income / loan, 2)}.` });
+    list.push({ label: 'Yearly run rate', value: money(Math.round(income) - Math.round(out), 0), unit: '/yr', down: income < out, icon: 'year',
+      note: `Profit over a year at this month's pace: ${money(income, 0)} of dividends in, ${money(out, 0)} of charges out.` });
+    return list;
+  }
+  const STAT_ICONS = {
+    average: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>',
+    cushion: '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',
+    year: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'
+  };
+  const ARROWS = { up: '▲', down: '▼', flat: '▶' };
+  function showStats() {
+    const stats = clear($('stats'));
+    for (const s of keyNumbers()) {
+      const box = add(stats, 'div', undefined, 'stat' + (s.down ? ' down' : '') + (s.dir ? ' trend' : ''));
+      if (s.icon) box.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${STAT_ICONS[s.icon]}</svg>`);
+      if (s.color) {
+        box.style.setProperty('--series', `var(--${s.color})`);
+        if (s.dir) add(box, 'i', ARROWS[s.dir], 'arrow');
+        else add(box, 'i', undefined, 'dot');
+      }
+      add(box, 'span', s.label + ': ', 'sr');
+      const value = add(box, 'strong', s.value, 'num');
+      if (s.unit && s.value !== '–') add(value, 'span', s.unit, 'unit');
+      add(box, 'span', '. ' + s.note, 'sr');
+      box.tabIndex = 0;
+      box.tip = s;
+    }
+  }
+  function showTip(box) {
+    const tip = $('statTip'), r = box.getBoundingClientRect();
+    clear(tip);
+    add(tip, 'strong', box.tip.label);
+    add(tip, 'span', box.tip.note);
+    tip.hidden = false;
+    tip.owner = box;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    tip.style.top = (r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  }
+  function hideTip() { $('statTip').hidden = true; $('statTip').owner = null; }
+  function startStats() {
+    const stats = $('stats'), tipFor = event => { const box = event.target.closest?.('.stat'); return box?.tip && !arranging() ? box : null; };
+    stats.addEventListener('pointerover', event => { const box = tipFor(event); if (box && event.pointerType === 'mouse') showTip(box); });
+    stats.addEventListener('pointerout', event => { if (event.pointerType === 'mouse' && !stats.contains(event.relatedTarget)) hideTip(); });
+    stats.addEventListener('focusin', event => { const box = tipFor(event); if (box?.matches(':focus-visible')) showTip(box); });
+    stats.addEventListener('focusout', hideTip);
+    // Touch has no hover: a tap opens the note, a second tap or a tap anywhere else closes it.
+    // iPhones only send taps to elements that listen for clicks themselves, so the tiles' own container listens too.
+    stats.addEventListener('click', event => {
+      const box = tipFor(event);
+      if (box && $('statTip').owner !== box) showTip(box);
+      else if (event.pointerType !== 'mouse') hideTip();
+    });
+    document.addEventListener('pointerdown', event => { if (!stats.contains(event.target)) hideTip(); });
+    addEventListener('scroll', hideTip, true);
+    addEventListener('resize', hideTip);
+  }
+
+  /* ---------- Assets, DipFinder, composition, goals ---------- */
+
+  function drawAssets() {
+    const logged = drawn().findLastIndex(m => m.loan !== null || m.portfolio !== null) + 1;
+    const lastOnly = c => c.dataIndex === logged - 1 ? 4 : 0, { green, loan } = palette;
+    draw('assets', { data: { labels: column('month').slice(0, logged), datasets: [
+      line('Portfolio', 'portfolio', green, { data: column('portfolio').slice(0, logged), fill: 'start', backgroundColor: dotted(green), pointBackgroundColor: green, pointRadius: lastOnly }),
+      line('Loan', 'loan', loan, { data: column('loan').slice(0, logged), pointRadius: lastOnly })
+    ] }, options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => '$' + v / 1000 + 'k'), plugins: { legend: legend(), tooltip: moneyTip() } } });
+  }
+
+  function drawDips() {
+    const key = $('period').value;
+    const rows = data.dips.filter(d => d[key] !== null).sort((a, b) => a[key] - b[key]), values = rows.map(d => d[key]);
+    const scales = axes(v => percent(v, 0));
+    scales.y.grace = '18%';
+    draw('dips', { type: 'bar', plugins: [dipLabels],
+      data: { labels: rows.map(d => d.ticker), datasets: [{ label: key, data: values, maxBarThickness: 64, borderRadius: 6, borderSkipped: false,
+        backgroundColor: values.map(v => v < 0 ? palette.down : palette.up) }] },
+      options: { scales, layout: { padding: { top: 4 } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: t => ` ${key}: ${percent(t.raw)}` } } } } });
+  }
+
+  function drawMix() {
+    const total = data.funds.reduce((sum, f) => sum + f.total, 0), fills = data.funds.map(fundColor);
+    const faded = fills.map(c => /^#[0-9a-f]{6}$/i.test(c) ? c + 'b3' : c), edge = { borderColor: palette.surface, borderWidth: 2 };
+    // The thin outer ring is the target mix, so each slice can be read against where it should end.
+    draw('mix', { type: 'doughnut', data: { labels: data.funds.map(f => f.ticker), datasets: [
+      { data: data.funds.map(f => f.target || 0), backgroundColor: faded, borderRadius: 3, weight: .2, ...edge },
+      { weight: .08, data: [], backgroundColor: [] },
+      { data: data.funds.map(f => f.total), backgroundColor: fills, borderRadius: 4, ...edge }
+    ] }, options: { cutout: '52%', plugins: { legend: { display: false }, tooltip: { filter: t => t.datasetIndex !== 1, callbacks: {
+      label: t => t.datasetIndex === 0 ? ' Target ' + percent(t.raw, 0) : ` ${money(t.raw)} · ${percent(t.raw / total)}`
+    } } } } });
+
+    const list = clear($('mixList')), needed = {};
+    let spend = 0;
+    for (const b of planBuy().buys) { needed[b.fund.ticker] = b.units; spend += b.units * b.fund.price; }
+    data.funds.forEach((f, i) => {
+      const row = add(list, 'div'), share = f.total / total, aimed = f.target !== null, near = aimed && Math.abs(share - f.target) <= .01;
+      fundMark(row, f.ticker, fills[i]);
+      add(row, 'span', f.ticker);
+      const pill = add(row, 'strong', percent(share), 'num' + (aimed ? ' share ' + (near ? 'on' : 'off') : ''));
+      if (!aimed) return;
+      const goal = percent(f.target, 0);
+      pill.title = near ? `Within 1 point of the ${goal} target` : `${percent(Math.abs(share - f.target))} ${share > f.target ? 'over' : 'under'} the ${goal} target`;
+      if (!(f.price > 0)) return;
+      const units = needed[f.ticker] || 0;
+      if (units > 0) add(row, 'small', '↑ ' + count(units), 'num buy').title =
+        `Target ${goal}. Buy ${count(units)} units (${money(units * f.price, 0)}): the smallest buys that turn every fund green without selling, spare room going to the biggest dip`;
+      else add(row, 'small', 'Hold', 'num').title = `Target ${goal}. ` + (near ? 'Already green, and the buys elsewhere keep it green' : 'Over its range: the others are bought up around it');
+    });
+
+    const toBuy = clear($('toBuy'));
+    toBuy.hidden = !spend;
+    if (spend) {
+      add(toBuy, 'strong', money(spend, 0));
+      add(toBuy, 'span', ' to buy');
+      toBuy.title = 'Total cost of the buys below, which turn every fund green without selling';
+    }
+  }
+
+  function goalRow(name, share, width, amount, className) {
+    const row = add($('goals'), 'div', undefined, className);
+    add(row, 'strong', name);
+    add(row, 'strong', share, 'num');
+    add(add(row, 'div', undefined, 'bar'), 'i').style.width = width * 100 + '%';
+    add(row, 'small', amount, 'num');
+  }
+  function showGoals() {
+    clear($('goals'));
+    for (const g of data.goals) {
+      const share = g.current / g.target;
+      goalRow(g.name, percent(share, 2), Math.min(share, 1), `${money(g.current, 0)} of ${money(g.target, 0)}`, 'goal');
+    }
+    const loan = owed(), next = data.tiers.find(t => t.from > loan);
+    $('openMilestones').hidden = !data.tiers.length;
+    showMinis();
+    if (next) goalRow('Next rate: ' + rate(next), percent(loan / next.from, 0), loan / next.from, `${money(next.from - loan, 0)} to go to ${money(next.from, 0)}`, 'goal tier');
+  }
+
+  function show() {
+    $('grid').classList.add('ready');
+    $('arrange').hidden = arranging();
+    drawProfit();
+    showStats();
+    drawAssets();
+    drawDips();
+    drawMix();
+    showGoals();
+  }
+
+  /* ---------- Plan a buy ---------- */
+
+  // Buys one unit at a time, never selling, to bring every fund into its green range (within 1 point of target).
+  // Funds below their range come first, biggest 3-month dip in DipFinder first. Once none are below,
+  // the total still has to grow past an overweight fund, or cash is left: the biggest dip that stays inside its range.
+  // Without a cash limit it stops once everything is green.
+  function planBuy(cash) {
+    const limitless = cash === undefined;
+    const drops = Object.fromEntries(data.dips.map(d => [d.ticker, Math.max(0, -(d['3M'] || 0))]));
+    const buys = data.funds.filter(f => f.target !== null && f.price > 0).map(f => ({ fund: f, units: 0, value: f.total, drop: drops[f.ticker] || 0 }));
+    let left = limitless ? Infinity : cash, total = data.funds.reduce((n, f) => n + f.total, 0);
+    const green = () => buys.every(b => Math.abs(b.value / total - b.fund.target) <= .01);
+    for (let guard = 0; guard < 1e5 && !(limitless && green()); guard++) {
+      let best = null, bestScore = 0;
+      for (const b of buys) {
+        const price = b.fund.price, target = b.fund.target, short = (target - .01) * total - b.value;
+        if (price > left || (b.value + price) / (total + price) > target + .01 + 1e-9 && short <= 0) continue;
+        const score = (short > 0 ? 1e12 : 1) + b.drop * 1e9 + Math.max(0, short) + ((target + .01) * total - b.value) / 1e6;
+        if (score > bestScore) { best = b; bestScore = score; }
+      }
+      if (!best) break;
+      best.units++;
+      best.value += best.fund.price;
+      left -= best.fund.price;
+      total += best.fund.price;
+    }
+    return { buys, left, after: total };
+  }
+  function showPlan() {
+    let cash = parseAmount($('planAmount').value);
+    const body = clear($('planBody'));
+    $('planAmount').parentNode.classList.toggle('bad', cash !== null && !(cash >= 0));
+    if (!(cash > 0)) { $('planNote').textContent = 'Type how much you want to invest.'; return; }
+    cash = Math.min(cash, 1e7);
+    store.set('charts-plan-amount', String(cash));
+    const plan = planBuy(cash);
+    for (const heading of ['', '', 'Units', 'Cost', 'After']) add(body, 'small', heading);
+    for (const b of plan.buys) {
+      const share = b.value / plan.after, near = Math.abs(share - b.fund.target) <= .01, faint = b.units ? '' : 'faint';
+      fundMark(body, b.fund.ticker, fundColor(b.fund));
+      add(body, 'span', b.fund.ticker, faint);
+      add(body, 'span', b.units ? '+' + count(b.units) : '–', faint);
+      add(body, 'span', b.units ? money(b.units * b.fund.price, 0) : '–', faint);
+      const after = add(body, 'span', undefined, 'after');
+      add(after, 'strong', percent(share), 'share ' + (near ? 'on' : 'off')).title = 'Target ' + percent(b.fund.target, 0);
+      if (b.fund.units !== null) add(after, 'small', count(b.fund.units + b.units)).title = b.units ? `${count(b.fund.units)} units now, ${count(b.fund.units + b.units)} after this buy` : `${count(b.fund.units)} units now`;
+    }
+    add(body, 'span', 'Total', 'total'); add(body, 'span'); add(body, 'strong', money(cash - plan.left, 0)); add(body, 'span');
+    $('planNote').textContent = 'Buys only, never sells. Funds below their green range first, then any spare; biggest 3-month dip in DipFinder first each time, never past the top of a range.'
+      + (plan.left >= .5 ? ` ${money(plan.left, 0)} left over.` : '');
+  }
+  function startPlanner() {
+    $('planAmount').oninput = showPlan;
+    $('plannerClose').onclick = () => $('planner').close();
+    $('openPlanner').onclick = () => {
+      if (!data?.funds.length) return;
+      $('planAmount').value = store.get('charts-plan-amount') || '1000';
+      showPlan();
+      $('planner').showModal();
+    };
+  }
+
+  /* ---------- Milestones ---------- */
+
+  const ICONS = {
+    chart: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+    calendar: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 15.5l2 2 4-4',
+    waves: 'M2 7c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2M2 12c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2M2 17c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2'
+  };
+  // shades run from darkest to brightest; plate() relies on that order.
+  // cuts are flat faces that catch the light: three corners, then brightness.
+  const METALS = {
+    Bronze: { shades: ['#5a2f14', '#a3622f', '#d49a66', '#ffe3c4'], ink: '#4a2409' },
+    Silver: { shades: ['#6f7278', '#a9acb1', '#d9dbde', '#ffffff'], ink: '#45484e' },
+    Gold: { shades: ['#7d5406', '#c8931f', '#efcb62', '#fff6cf'], ink: '#5f3f02' },
+    Platinum: { shades: ['#3f4c5c', '#75869a', '#b3c1cf', '#f1f7fc'], ink: '#243040' },
+    Diamond: { ink: '#ffffff', edge: '#3d5878', stone: brilliant, calm: .8, sparkle: [31, 29] },
+    Emerald: { ink: '#f2fff8', edge: '#0d4a33', shine: '236,255,245', stone: mossy, cuts: [[24, 24, 37, 12, 41, 29, .5], [37, 12, 41, 29, 52, 14, .16], [41, 29, 52, 14, 60, 29, .62], [52, 14, 60, 29, 68, 15, .12], [60, 29, 68, 15, 78, 28, .38], [24, 24, 41, 29, 23, 42, .1], [60, 29, 78, 28, 79, 44, .14]] },
+    Ruby: { ink: '#fff0f2', edge: '#4a0412', shine: '255,158,176', stone: fiery, cuts: [[21, 31, 32, 25, 35, 48, .34], [21, 31, 35, 48, 24, 46, .16], [70, 46, 80, 58, 66, 64, .42], [80, 58, 66, 64, 73, 74, .24]] },
+    Obsidian: { ink: '#ffe9b0', edge: '#14121c', stone: banded }
+  };
+  // Matched by position to the sheet's rate table.
+  const TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Emerald', 'Ruby', 'Diamond', 'Obsidian'];
+
+  function tinted(color) {
+    const mix = (to, share) => '#' + [1, 3, 5].map(i => Math.round(parseInt(color.substr(i, 2), 16) * (1 - share) + to * share).toString(16).padStart(2, '0')).join('');
+    return { shades: [mix(0, .5), mix(0, .08), mix(255, .34), mix(255, .85)], ink: '#ffffff', tinted: true };
+  }
+
+  // Gem cuts seen from above, in a box from -48 to 48. keys are the corners the facet lines run to;
+  // each ring is a smaller copy of them around center, and star adds facets between the keys.
+  const bend = (a, b, c, d, n = 12) => Array.from({ length: n }, (_, i) => {
+    const t = i / n, u = 1 - t;
+    return [0, 1].map(k => u ** 3 * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t ** 3 * d[k]);
+  });
+  const arc = (cx, cy, r, from, to, n) => Array.from({ length: n }, (_, i) => {
+    const a = from + (to - from) * i / n;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+  const cut = (points, every, rest) => ({ points, keys: points.map((_, i) => i).filter(i => i % every === 0), center: [0, 0], ...rest });
+  const eye = Math.atan2(48, 23.4);
+  const CUTS = {
+    brilliant: cut(arc(0, 0, 47, -Math.PI / 2, 1.5 * Math.PI, 64), 8, { rings: [.48], star: true }),
+    emerald: cut([[-24, -46], [24, -46], [36, -34], [36, 34], [24, 46], [-24, 46], [-36, 34], [-36, -34]], 1, { rings: [.72, .44] }),
+    pear: cut([...bend([0, -48], [10, -34], [39, -16], [39, 10]), ...arc(0, 10, 39, 0, Math.PI, 24), ...bend([-39, 10], [-39, -16], [-10, -34], [0, -48])], 6, { rings: [.5], star: true, center: [0, 8] }),
+    // A squircle: a square with softly rounded sides.
+    cushion: cut(Array.from({ length: 64 }, (_, i) => {
+      const a = i / 64 * 2 * Math.PI - Math.PI / 2, bow = v => Math.sign(v) * Math.abs(v) ** .5;
+      return [45 * bow(Math.cos(a)), 45 * bow(Math.sin(a))];
+    }), 8, { rings: [.5], star: true }),
+    marquise: cut([...arc(-23.4, 0, 53.4, -eye, eye, 16), ...arc(23.4, 0, 53.4, Math.PI - eye, Math.PI + eye, 16)], 4, { rings: [.5], star: true }),
+    trillion: cut([...bend([0, -46], [16, -30], [36, -2], [46, 30], 8), ...bend([46, 30], [20, 40], [-20, 40], [-46, 30], 8), ...bend([-46, 30], [-36, -2], [-16, -30], [0, -46], 8)], 8, { rings: [.48], star: true, center: [0, 6] })
+  };
+
+  // coin: round with a wavy edge. octagon: flat-topped, radius to its corners.
+  function outline(radius, shape) {
+    const path = new Path2D(), s = radius / 48, x = v => 50 + v * s, y = v => 50 + v * s;
+    const line = (a, b) => path.lineTo(x(a), y(b));
+    if (CUTS[shape]) for (const [a, b] of CUTS[shape].points) line(a, b);
+    else if (shape === 'octagon') for (let k = 0; k < 8; k++) { const a = (k + .5) * Math.PI / 4; line(48 * Math.sin(a), -48 * Math.cos(a)); }
+    else for (let i = 0; i < 240; i++) {
+      const a = i / 120 * Math.PI, d = 48 * (1 - .062 * Math.cos(a * 8));
+      line(d * Math.sin(a), -d * Math.cos(a));
+    }
+    path.closePath();
+    return path;
+  }
+  // Each facet is shaded by which way it tilts toward a light at the top left, which gives the cut its depth.
+  // Facets nearer the girdle are steeper, so they turn darker or brighter than the ones by the table.
+  const LIGHT = [-.6, -.8];
+  function facets(c, shape, radius, light, mini) {
+    const { points, keys, rings, star, center: [cx, cy] } = CUTS[shape], s = radius / 48;
+    const at = ([a, b], f = 1) => [50 + (cx + (a - cx) * f) * s, 50 + (cy + (b - cy) * f) * s];
+    const run = (from, to) => { const out = []; for (let i = from; ; i = (i + 1) % points.length) { out.push(at(points[i])); if (i === to % points.length) return out; } };
+    const radii = [...rings].sort((a, b) => a - b), table = radii[0], n = keys.length;
+    const shade = (polygon, steep, nudge = 0) => {
+      const mx = polygon.reduce((v, q) => v + q[0], 0) / polygon.length - 50, my = polygon.reduce((v, q) => v + q[1], 0) / polygon.length - 50;
+      const d = Math.hypot(mx, my) || 1, facing = (mx * LIGHT[0] + my * LIGHT[1]) / d + nudge;
+      const v = facing * steep;
+      c.fillStyle = v > 0 ? `rgba(255,255,255,${Math.min(.85, v)})` : `rgba(0,0,0,${Math.min(.75, -v * 1.2)})`;
+      c.beginPath(); polygon.forEach(q => c.lineTo(...q)); c.closePath(); c.fill();
+    };
+    c.save();
+    c.clip(outline(radius, shape));
+    const flat = c.createLinearGradient(30, 25, 70, 75);
+    flat.addColorStop(0, 'rgba(255,255,255,.4)'); flat.addColorStop(1, 'rgba(0,0,0,.25)');
+    c.fillStyle = flat;
+    c.beginPath(); keys.forEach(k => c.lineTo(...at(points[k], table))); c.closePath(); c.fill();
+    for (let i = 0; i < n; i++) {
+      const k = keys[i], next = keys[(i + 1) % n], end = next > k ? next : next + points.length;
+      for (let r = 0; r < radii.length - 1; r++)
+        shade([at(points[k], radii[r]), at(points[next], radii[r]), at(points[next], radii[r + 1]), at(points[k], radii[r + 1])], .6 + r * .2);
+      const inner = radii.at(-1), steep = 1.1 + (radii.length - 1) * .1;
+      if (star) {
+        const middle = Math.round((k + end) / 2) % points.length, a = at(points[k], inner), b = at(points[next], inner), m = at(points[middle]);
+        shade([a, b, m], steep * .6, .15);
+        shade([a, ...run(k, middle)], steep, -.1);
+        shade([...run(middle, next), b], steep, .1);
+      } else shade([at(points[k], inner), at(points[next], inner), ...run(k, next).reverse()], steep);
+    }
+    // The cut sits lower than the rim: shadow along the top left edge, light along the bottom right.
+    const sink = c.createLinearGradient(25, 15, 75, 85);
+    sink.addColorStop(0, 'rgba(0,0,0,.55)'); sink.addColorStop(.5, 'rgba(0,0,0,0)'); sink.addColorStop(1, 'rgba(255,255,255,.45)');
+    c.lineWidth = mini ? 2.4 : 2; c.strokeStyle = sink; c.stroke(outline(radius, shape));
+    c.restore();
+    if (mini) return;
+    const segment = (from, to) => { c.moveTo(...from); c.lineTo(...to); };
+    c.save();
+    c.strokeStyle = light ? 'rgba(255,255,255,.5)' : 'rgba(20,14,6,.4)';
+    c.lineWidth = .7; c.lineJoin = 'round';
+    c.beginPath();
+    for (const f of rings) keys.forEach((k, i) => segment(at(points[k], f), at(points[keys[(i + 1) % keys.length]], f)));
+    keys.forEach((k, i) => {
+      const inner = at(points[k], rings[0]);
+      segment(inner, at(points[k], rings.at(-1) === rings[0] ? 1 : rings[1]));
+      if (rings.length > 1) segment(at(points[k], rings[1]), at(points[k]));
+      if (star) {
+        const next = keys[(i + 1) % keys.length], between = points[Math.round((k + (next > k ? next : next + points.length)) / 2) % points.length];
+        segment(inner, at(between)); segment(at(points[next], rings[0]), at(between));
+      }
+    });
+    c.stroke();
+    c.restore();
+  }
+
+
+  const blend = (from, to, f) => from.map((v, i) => v + (to[i] - v) * f);
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const smooth = f => f * f * (3 - 2 * f);
+
+  // Repeatable, so a badge looks the same on every visit.
+  function chance(a, b) {
+    const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
+
+  // Smooth noise, 0 to 1.
+  function cloud(x, y, octaves) {
+    let sum = 0, weight = .5, total = 0;
+    for (let i = 0; i < octaves; i++) {
+      const a = Math.floor(x), b = Math.floor(y), u = smooth(x - a), v = smooth(y - b);
+      sum += weight * ((chance(a, b) * (1 - u) + chance(a + 1, b) * u) * (1 - v) + (chance(a, b + 1) * (1 - u) + chance(a + 1, b + 1) * u) * v);
+      total += weight; weight /= 2; x = x * 2 + 17.3; y = y * 2 + 9.1;
+    }
+    return sum / total;
+  }
+
+  // Rainbow obsidian: sheen bands on black glass.
+  const BANDS = [[14, 13, 20], [58, 34, 92], [132, 66, 140], [70, 44, 96], [44, 78, 112], [58, 150, 148], [150, 168, 118], [196, 160, 104], [142, 96, 92], [52, 66, 124], [20, 24, 58]];
+  function banded(x, y, mini) {
+    const flow = x * .95 + y * .5 + .13 * Math.sin(y * 6.2 + .5) + .045 * Math.sin(x * 9 - y * 5);
+    const t = ((flow * 1.55 + .12) % 1 + 1) % 1 * BANDS.length, k = Math.floor(t);
+    const lines = mini ? 1 : 1 + .16 * Math.sin(flow * 150) + .12 * Math.sin(flow * 67 + 1);
+    const sheen = (.62 + .55 * Math.exp(-(((x - y * .35 - .28) / .3) ** 2))) * lines;
+    return blend(BANDS[k], BANDS[(k + 1) % BANDS.length], smooth(t - k)).map(v => v * sheen);
+  }
+
+  // Raw emerald: milky green clouds with dark veins and specks.
+  function mossy(x, y, mini) {
+    const color = blend([30, 104, 72], [142, 208, 170], clamp((cloud(x * 4 + 3, y * 4 + 8, 4) - .25) * 1.9));
+    const bend = cloud(x * 3 + 20, y * 3 + 4, 3), vein = Math.abs(cloud(x * 2.6 + bend * 1.6 + 40, y * 4.2 - bend + 2, 4) - .5);
+    const patch = clamp((cloud(x * 2.4 + 61, y * 2.4 + 33, 3) - .42) * 5);
+    let dark = Math.max(0, 1 - vein / .035) * patch * .85;
+    if (!mini) dark = Math.max(dark, clamp((cloud(x * 34 + 5, y * 22 + 70, 2) - .76) * 9) * patch * .8);
+    return blend(color, [12, 34, 26], dark);
+  }
+
+  // The irregular flat piece a point falls in: its own random value, its slope there, and how near its edge is.
+  function shard(x, y, size) {
+    const gx = x * size, gy = y * size;
+    let best = 9, second = 9, cell = 0, tilt = 0;
+    for (let a = Math.floor(gx) - 1; a <= Math.floor(gx) + 1; a++) for (let b = Math.floor(gy) - 1; b <= Math.floor(gy) + 1; b++) {
+      const dx = gx - a - chance(a, b), dy = gy - b - chance(b + 50, a), d = Math.hypot(dx, dy);
+      if (d < best) { second = best; best = d; cell = chance(a + 9, b + 31); tilt = dx * (chance(a, b + 7) - .5) + dy * (chance(a + 7, b) - .5); }
+      else if (d < second) second = d;
+    }
+    return { cell, tilt, gap: second - best };
+  }
+
+  // Cut ruby: a mosaic of glowing facets around a darker, purplish middle.
+  function fiery(x, y, mini) {
+    const piece = shard(x, y, mini ? 6 : 10), cell = piece.cell;
+    const out = Math.hypot(x - .5, y - .5), ring = Math.exp(-(((out - .33) / .13) ** 2));
+    const heat = clamp(cell * cell * (.3 + .75 * ring) + .16 + piece.tilt * .5 + (y - .5) * .16 + (piece.gap < .05 ? .1 : 0));
+    let color = heat < .5 ? blend([44, 2, 12], [172, 8, 32], heat * 2) : blend([172, 8, 32], [242, 44, 66], heat * 2 - 1);
+    color = blend(color, [74, 10, 52], Math.max(0, .55 - out * 2.4));
+    const spark = mini ? 0 : Math.max(0, cloud(x * 46 + 11, y * 46 + 3, 1) - .9) * 8 * ring;
+    return blend(color, [255, 190, 180], Math.min(.8, spark));
+  }
+
+  // Brilliant-cut diamond seen from above, with rainbow light thrown around it.
+  const FIRE = [[255, 150, 60], [240, 70, 150], [60, 190, 235], [255, 214, 110], [120, 90, 225], [70, 215, 180]];
+  function brilliant(x, y, mini) {
+    const dx = x - .5, dy = y - .5, out = Math.hypot(dx, dy), turn = Math.atan2(dy, dx) + Math.PI, eighth = Math.PI / 4;
+    if (out > (mini ? .395 : .375) * (1 - .062 * Math.cos(turn * 8))) {
+      const ray = turn * 11 / Math.PI + (out - .4) * 2, n = Math.floor(ray) % 22, f = ray - Math.floor(ray), bright = chance(n, 3);
+      const hue = f * (FIRE.length - 1), h = Math.floor(hue), glow = Math.sin(f * Math.PI) * (bright > .45 ? .85 : .2);
+      return blend(blend([58, 78, 108], [222, 236, 250], bright), blend(FIRE[h], FIRE[h + 1], hue - h), glow);
+    }
+    // One sixteenth of the cut repeats, mirrored: table, then star, kite and girdle facets.
+    let side = Math.round(turn / eighth);
+    const fold = turn - side * eighth, u = out * Math.cos(fold), v = Math.abs(out * Math.sin(fold));
+    const table = .19, vx = table, vy = table * Math.tan(eighth / 2), tip = .285, gx = .42 * Math.cos(eighth / 2), gy = .42 * Math.sin(eighth / 2);
+    const corner = (side + (fold > 0 ? 0 : 7)) % 8;
+    side %= 8;
+    const id = u < table ? 0
+      : (u - tip) * vy - v * (vx - tip) < 0 ? 10 + side
+      : v * (gx - tip) > (u - tip) * gy ? 20 + corner
+      : 30 + side * 2 + (fold > 0 ? 1 : 0);
+    // Folding the point first mirrors the inner reflections, as the back of a real cut does.
+    const piece = shard(u * 1.1 + 3, v * 1.9 + 2, mini ? 7 : 10), own = chance(id + 4, Math.floor(piece.cell * 997));
+    const light = smooth(clamp(piece.cell * .5 + own * .55 + piece.tilt * .9 - (dx + dy) * .5 - .06));
+    let color = light < .5 ? blend([10, 16, 32], [112, 146, 186], light * 2) : blend([112, 146, 186], [255, 255, 255], light * 2 - 1);
+    if (own > .74) {
+      const shift = ((piece.tilt * 1.3 + own * 23) % 1 + 1) % 1 * 5, k = Math.floor(shift);
+      color = blend(color, blend(FIRE[k], FIRE[k + 1], shift - k), mini ? .35 : .68);
+    }
+    return color;
+  }
+
+  // Drawn pixels are kept, because working them out is slow on a phone.
+  const layers = {};
+  function texture(look, px, mini) {
+    const key = `${look.stone.name}/${px}/${mini}`;
+    if (layers[key]) return layers[key];
+    const layer = layers[key] = document.createElement('canvas'), l = layer.getContext('2d');
+    layer.width = layer.height = px;
+    const image = l.createImageData(px, px), d = image.data;
+    const at = (x, y) => look.stone(x / px, y / px, mini);
+    for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) d.set([...at(x + .5, y + .5), 255], (y * px + x) * 4);
+    // Only pixels on an edge get the extra samples that smooth it.
+    const first = d.slice(), differ = (a, b) => Math.abs(first[a] - first[b]) + Math.abs(first[a + 1] - first[b + 1]) + Math.abs(first[a + 2] - first[b + 2]) > 36;
+    for (let y = 1; y < px - 1; y++) for (let x = 1; x < px - 1; x++) {
+      const o = (y * px + x) * 4;
+      if (!(differ(o, o + 4) || differ(o, o - 4) || differ(o, o + px * 4) || differ(o, o - px * 4))) continue;
+      const sum = [0, 0, 0];
+      for (const [sx, sy] of [[.125, .375], [.375, .875], [.625, .125], [.875, .625]]) at(x + sx, y + sy).forEach((v, n) => { sum[n] += Math.min(255, Math.max(0, v)) / 4; });
+      d.set(sum, o);
+    }
+    l.putImageData(image, 0, 0);
+    return layer;
+  }
+  // Fine grain for a metal's face, one random light or dark dot per pixel.
+  function grain(px) {
+    const key = 'grain/' + px;
+    if (layers[key]) return layers[key];
+    const layer = layers[key] = document.createElement('canvas'), l = layer.getContext('2d');
+    layer.width = layer.height = px;
+    const image = l.createImageData(px, px), d = image.data, from = Math.round(px * .1);
+    for (let y = from; y * 100 / px < 90; y++) for (let x = from; x * 100 / px < 90; x++) {
+      const n = Math.random(), o = (y * px + x) * 4, light = n > .5;
+      d.set(light ? [255, 255, 255, (n - .5) * .5 * 255] : [0, 0, 0, (.5 - n) * .34 * 255], o);
+    }
+    l.putImageData(image, 0, 0);
+    return layer;
+  }
+
+  function stone(c, look, px, mini, shape) {
+    const layer = texture(look, px, mini), rim = outline(48, shape), face = outline(mini ? 41.5 : 39.5, shape);
+    c.save();
+    c.clip(rim);
+    c.drawImage(layer, 0, 0, 100, 100);
+    const light = c.createConicGradient(-2.2, 50, 50);
+    [.1, .5, -.2, -.6, .1, -.3, -.65, -.4, .35, 0, -.6, -.3, .1].forEach((v, i) => light.addColorStop(i / 12, v > 0 ? `rgba(232,226,250,${v})` : `rgba(6,6,12,${-v})`));
+    c.fillStyle = light;
+    c.fillRect(0, 0, 100, 100);
+    c.restore();
+    bevel(c, rim);
+    c.lineWidth = 1; c.strokeStyle = look.edge; c.stroke(rim);
+
+    c.save();
+    c.clip(face);
+    c.drawImage(layer, 0, 0, 100, 100);
+    for (const [x1, y1, x2, y2, x3, y3, bright] of look.cuts || []) {
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath();
+      c.fillStyle = `rgba(${look.shine},${bright})`;
+      c.fill();
+    }
+    // Keeps the mark readable over the pattern.
+    const calm = c.createRadialGradient(50, 50, 4, 50, 50, 30);
+    calm.addColorStop(0, `rgba(8,8,14,${mini ? .75 : look.calm || .5})`); calm.addColorStop(1, 'rgba(8,8,14,0)');
+    c.fillStyle = calm;
+    c.fillRect(0, 0, 100, 100);
+    if (look.sparkle) {
+      const [sx, sy] = look.sparkle, halo = c.createRadialGradient(sx, sy, 0, sx, sy, 11);
+      halo.addColorStop(0, 'rgba(255,255,255,.95)'); halo.addColorStop(.25, 'rgba(255,246,225,.4)'); halo.addColorStop(1, 'rgba(255,240,210,0)');
+      c.fillStyle = halo;
+      c.fillRect(0, 0, 100, 100);
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8 + .2, d = i % 2 ? 1 : i % 4 ? 6 : 13;
+        c.lineTo(sx + d * Math.cos(a), sy + d * Math.sin(a));
+      }
+      c.fill();
+    }
+    c.restore();
+    c.lineWidth = .8; c.strokeStyle = 'rgba(235,230,250,.6)'; c.stroke(face);
+  }
+
+  // The rim catches light at the top left and falls into shadow at the bottom right, so it reads as raised.
+  function bevel(c, rim) {
+    const g = c.createLinearGradient(20, 10, 80, 90);
+    g.addColorStop(0, 'rgba(255,255,255,.6)'); g.addColorStop(.42, 'rgba(255,255,255,0)'); g.addColorStop(.58, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+    c.save(); c.clip(rim); c.fillStyle = g; c.fillRect(0, 0, 100, 100); c.restore();
+  }
+
+  function plate(c, look, px, mini, shape) {
+    const s = look.shades, rim = outline(46, shape), face = outline(mini ? 39.5 : 37.5, shape);
+    const around = (turn, stops) => {
+      const g = c.createConicGradient(turn, 50, 50);
+      stops.forEach((shade, i) => g.addColorStop(i / (stops.length - 1), s[shade]));
+      return g;
+    };
+    const edge = c.createLinearGradient(30, 8, 70, 92);
+    edge.addColorStop(0, s[3]); edge.addColorStop(1, s[0]);
+
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 4; c.shadowOffsetY = 2.5;
+    c.fillStyle = around(-2.2, [2, 3, 1, 0, 2, 1, 0, 1, 3, 2, 0, 1, 2]);
+    c.fill(rim);
+    c.restore();
+    bevel(c, rim);
+    c.lineWidth = 1; c.strokeStyle = edge; c.stroke(rim);
+
+    c.save();
+    c.clip(face);
+    c.fillStyle = around(-2.5, [2, 3, 2, 1, 2, 2, 1, 2, 3, 2, 1, 1, 2]);
+    c.fillRect(0, 0, 100, 100);
+    if (!mini) c.drawImage(grain(px), 0, 0, 100, 100);
+    const glow = c.createRadialGradient(36, 26, 2, 36, 26, 46);
+    glow.addColorStop(0, 'rgba(255,255,255,.5)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, 100, 100);
+    // White marks disappear against the bright streaks, most of all when small.
+    if (look.tinted) { c.globalAlpha = mini ? .62 : .3; c.fillStyle = s[0]; c.fillRect(0, 0, 100, 100); c.globalAlpha = 1; }
+    c.restore();
+    c.lineWidth = .8; c.strokeStyle = s[3]; c.globalAlpha = .7; c.stroke(face); c.globalAlpha = 1;
+  }
+
+  const pixels = size => Math.round(size * Math.max(2, devicePixelRatio || 1));
+  function medal(parent, m, size) {
+    const canvas = add(parent, 'canvas'), px = pixels(size), c = canvas.getContext('2d');
+    const look = METALS[m.metal] || tinted(m.color), mini = size < 40;
+    canvas.width = canvas.height = px;
+    canvas.setAttribute('aria-hidden', 'true');
+    c.scale(px / 100, px / 100);
+    (look.stone ? stone : plate)(c, look, px, mini, shapeOf(m));
+    if (CUTS[m.shape]) return facets(c, m.shape, look.stone ? (mini ? 41.5 : 39.5) : (mini ? 39.5 : 37.5), look.stone, mini);
+
+    c.fillStyle = c.strokeStyle = look.ink;
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    const write = (text, size, room, y) => {
+      const font = px => `800 ${px}px system-ui, sans-serif`;
+      c.font = font(size);
+      let box = c.measureText(text);
+      if (box.width > room) { c.font = font(size * room / box.width); box = c.measureText(text); }
+      const baseline = y + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2;
+      // Gems are busy behind the mark, so it gets a soft dark edge.
+      if (look.stone) { c.save(); c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(8,8,14,.45)'; c.strokeText(text, 50, baseline); c.restore(); }
+      c.fillText(text, 50, baseline);
+    };
+    if (!m.icon) return write(m.text, mini ? 42 : 29, mini ? 74 : 58, 50);
+    const zoom = (mini ? 1.75 : 1.45) * (m.metal ? 1.22 : 1), middle = 50;
+    c.translate(50 - 12 * zoom, middle - 12 * zoom); c.scale(zoom, zoom);
+    c.lineWidth = mini ? 2.7 : 2.3; c.lineCap = c.lineJoin = 'round';
+    c.stroke(new Path2D(ICONS[m.icon]));
+  }
+  const shapeOf = m => m.shape || (METALS[m.metal]?.stone ? 'octagon' : 'coin');
+
+  // Wraps a gem in a moving chrome edge: a blurred glow behind it, and a thin ring on top that follows its octagon.
+  const rims = {};
+  function rimImage(px, width, shape) {
+    const key = [px, width, shape].join('/');
+    if (rims[key]) return rims[key];
+    const canvas = document.createElement('canvas'), c = canvas.getContext('2d');
+    canvas.width = canvas.height = px;
+    c.scale(px / 100, px / 100); c.lineWidth = width; c.lineJoin = 'round'; c.stroke(outline(47.8, shape));
+    return rims[key] = `url(${canvas.toDataURL()})`;
+  }
+  function shimmer(box, size, shape) {
+    const px = pixels(size), glow = document.createElement('i');
+    box.classList.add('shiny');
+    glow.className = 'glow';
+    add(glow, 'i').style.setProperty('--rim', rimImage(px, 6, shape));
+    box.prepend(glow);
+    add(box, 'i', undefined, 'chrome').style.setProperty('--rim', rimImage(px, size < 40 ? 5 : 2.2, shape));
+  }
+
+  function badge(parent, m, state) {
+    const box = add(parent, 'div', undefined, 'medal');
+    if (state !== 'done') {
+      const svg = addSvg(box, 'svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }), round = 2 * Math.PI * 47;
+      for (const part of [1, Math.max(0, Math.min(m.share || 0, 1))]) {
+        if (part >= .005) addSvg(svg, 'circle', { cx: 50, cy: 50, r: 47, fill: 'none', 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-dasharray': `${part * round} ${round}`, transform: 'rotate(-90 50 50)' });
+      }
+    }
+    medal(box, m, state === 'done' ? 100 : 84);
+    if (state === 'done' && m.metal === 'Obsidian') shimmer(box, 100, shapeOf(m));
+  }
+  function brief(v) {
+    const cut = (n, unit) => '$' + Number(n.toFixed(2)) + unit;
+    return v >= 999995 ? cut(v / 1e6, 'M') : v >= 1000 ? cut(v / 1000, 'K') : money(v, 0);
+  }
+
+  // ladder: badges sharing one are steps of the same climb, listed lowest first.
+  // when: the month it was first reached, kept even if it has since been lost. share: progress from 0 to 1.
+  function rateMilestones() {
+    const loan = owed();
+    return data.tiers.slice(1).map((t, i) => {
+      const first = data.months.find(m => m.loan !== null && m.loan >= t.from), left = t.from - loan;
+      return { name: TIERS[i] || t.name, how: `${brief(t.from)} loan · ${rate(t)}`, says: `Your loan reached ${brief(t.from)}, at ${rate(t)} interest`, shape: 'emerald', metal: TIERS[Math.min(i, TIERS.length - 1)], ladder: 'loan', share: loan / t.from,
+        when: first ? first.month : loan >= t.from && 'now', lost: loan < t.from, left: (left < 100000 ? money(left, 0) : brief(left)) + ' to go' };
+    });
+  }
+  function healthMilestones() {
+    const paid = data.months.filter(m => m.profit !== null && m.charges && m.dividends !== null);
+    const times = m => m.dividends / Math.abs(m.charges);
+    const best = Math.max(0, ...paid.map(times));
+    const cover = (name, n, how, look) => {
+      const first = paid.find(m => times(m) >= n);
+      return { name, how, ladder: 'cover', when: first?.month, share: best / n, left: `Best: ${Math.floor(best * 10) / 10}×`, ...look };
+    };
+    let total = 0, thousand, run = 0, longest = 0, year;
+    for (const m of data.months) {
+      if (m.profit === null) { run = 0; continue; }
+      total += m.profit;
+      if (!thousand && total >= 1000) thousand = m.month;
+      run = m.profit > 0 ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      if (!year && run >= 12) year = m.month;
+    }
+    const both = data.months.filter(m => m.loan !== null && m.portfolio !== null);
+    const above = both.find(m => m.portfolio > m.loan), last = both.at(-1), short = last ? last.loan - last.portfolio : 0;
+    return [
+      cover('Pays for Itself', 1, 'Dividends cover the interest', { text: '1×', color: '#4d8a34' }),
+      cover('Double Cover', 2, 'Dividends are 2× the interest', { text: '2×', color: '#2f7d5b' }),
+      cover('Triple Cover', 3, 'Dividends are 3× the interest', { text: '3×', color: '#0f766e' }),
+      { name: 'Four-Digit Profit', how: '$1,000 total profit', icon: 'chart', color: '#b7860b', when: thousand, share: total / 1000, left: money(total, 0) + ' so far' },
+      { name: 'Full Year in the Green', how: '12 profitable months in a row', icon: 'calendar', color: '#38761d', when: year, share: longest / 12, left: longest + ' of 12' },
+      { name: 'Above Water', how: 'Portfolio is bigger than the loan', icon: 'waves', color: '#2563a8', when: above?.month, lost: short >= 0, share: last?.loan ? last.portfolio / last.loan : 0, left: money(short, 0) + ' short' }
+    ];
+  }
+  const DIVIDEND_STEPS = [[1e3, 'First Harvest'], [5e3, 'Steady Stream'], [1e4, 'Five-Figure Flow'], [5e4, 'Cash Cow'], [1e5, 'Six-Figure Payday'], [2.5e5, 'Money Tree'], [5e5, 'Golden Goose'], [1e6, 'Dividend Millionaire']];
+  const INTEREST_STEPS = [[1e3, 'Cost of Leverage'], [5e3, 'Regular Customer'], [1e4, 'Valued Client'], [5e4, 'Preferred Client'], [1e5, 'Private Banking'], [2.5e5, "Bank's Favourite"], [5e5, 'Seat on the Board'], [1e6, 'Built the Bank a Tower']];
+  // All-time sums: each step is reached in the month the running total first gets there, and is never lost.
+  function sumMilestones() {
+    const ladder = (kind, steps, amount, what, look, says) => {
+      let total = 0;
+      const first = {};
+      for (const m of data.months) {
+        total += amount(m) || 0;
+        for (const [at] of steps) if (!first[at] && total >= at) first[at] = m.month;
+      }
+      return steps.map(([at, name], i) => ({ name, how: `${brief(at)} ${what}`, says: says(brief(at)), ladder: kind,
+        when: first[at], share: total / at, left: money(at - total, 0) + ' to go', ...look(i) }));
+    };
+    return {
+      dividends: ladder('dividends', DIVIDEND_STEPS, m => m.dividends, 'of dividends earned', i => ({ metal: TIERS[i], shape: 'pear' }), at => `You've earned ${at} in dividends`),
+      interest: ladder('interest', INTEREST_STEPS, m => -m.charges, 'of interest paid', i => ({ metal: TIERS[i], shape: 'trillion' }), at => `You've paid ${at} in interest`)
+    };
+  }
+  const PORTFOLIO_STEPS = [[25e3, 'Foundation'], [5e4, 'Fifty Grand'], [1e5, 'Six Figures'], [2.5e5, 'Quarter Million'], [5e5, 'Half a Million'], [1e6, 'Millionaire'], [5e6, 'Multi-Millionaire'], [1e7, 'Eight Figures']];
+  const INCOME_STEPS = [[100, 'Pocket Money'], [250, 'Bills Covered'], [500, 'Groceries Covered'], [1e3, 'Rent Money'], [2.5e3, 'Second Paycheque'], [5e3, 'Salary Replaced'], [1e4, 'Work Optional'], [2.5e4, 'Living Off Dividends']];
+  const STREAK_STEPS = [[3, 'Hat Trick'], [6, 'Half Year Strong'], [12, 'Full Year Covered'], [24, 'Two Years Strong'], [36, 'Three-Peat'], [60, 'Five-Year Run'], [84, 'Seven-Year Run'], [120, 'Decade of Cover']];
+  function growthMilestones() {
+    const look = (shape, icon) => i => ({ metal: TIERS[i], shape, icon });
+    const worth = data.months.filter(m => m.portfolio !== null), now = worth.at(-1)?.portfolio || 0;
+    let best = 0, run = 0, longest = 0;
+    const firstIncome = {}, firstRun = {};
+    for (const m of data.months) {
+      // What's left of the month's dividends once the loan's interest is paid.
+      const kept = m.dividends === null ? null : m.dividends + (m.charges || 0);
+      if (kept !== null && kept > best) best = kept;
+      for (const [at] of INCOME_STEPS) if (!firstIncome[at] && best >= at) firstIncome[at] = m.month;
+      if (m.dividends === null || !m.charges) continue;
+      run = m.dividends >= Math.abs(m.charges) ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      for (const [at] of STREAK_STEPS) if (!firstRun[at] && run >= at) firstRun[at] = m.month;
+    }
+    const months = n => n + (n === 1 ? ' month' : ' months');
+    return {
+      // Portfolio value goes down as well as up, so a step can be lost like a loan step.
+      portfolio: PORTFOLIO_STEPS.map(([at, name], i) => ({ name, how: `${brief(at)} portfolio`, says: `Your portfolio reached ${brief(at)}`, ladder: 'portfolio', ...look('brilliant')(i),
+        when: worth.find(m => m.portfolio >= at)?.month, lost: now < at, share: now / at, left: (at - now < 100000 ? money(at - now, 0) : brief(at - now)) + ' to go' })),
+      income: INCOME_STEPS.map(([at, name], i) => ({ name, how: `${brief(at)} a month after interest`, says: `Dividends after interest reached ${brief(at)} in one month`, ladder: 'income', ...look('cushion')(i),
+        when: firstIncome[at], share: best / at, left: 'Best: ' + money(best, 0) })),
+      streak: STREAK_STEPS.map(([at, name], i) => ({ name, how: `Dividends beat interest ${months(at)} in a row`, ladder: 'streak', ...look('marquise')(i),
+        when: firstRun[at], share: run / at, left: `Now ${run} of ${at}` + (longest > run ? ` · best ${longest}` : '') }))
+    };
+  }
+  const reachedAndNext = list => list.filter(m => m.when || m === list.find(o => !o.when));
+
+  function showMinis() {
+    const row = clear($('minis')), order = data.months.map(m => m.month).concat('now');
+    const held = !data.tiers.length ? [] : [...healthMilestones(), ...rateMilestones(), ...Object.values(sumMilestones()).flat(), ...Object.values(growthMilestones()).flat()].filter(m => m.when && !m.lost).reverse()
+      .filter((m, i, all) => !m.ladder || all.findIndex(o => o.ladder === m.ladder) === i)
+      .sort((a, b) => order.indexOf(b.when) - order.indexOf(a.when));
+    for (const m of held) {
+      const box = add(row, 'span');
+      const when = m.when === 'now' ? 'this month' : m.when;
+      box.tip = { label: m.ladder === 'loan' ? 'Loan size' : m.name, note: `${m.says || m.how}. ${m.metal ? m.metal + ' level, reached ' : 'Reached '}${when}.` };
+      medal(box, m, 28);
+      if (m.metal === 'Obsidian') shimmer(box, 28, shapeOf(m));
+    }
+    row.onpointerover = event => { const box = event.target.closest('span'); if (event.pointerType === 'mouse' && box?.tip) showTip(box); };
+    row.onpointerout = event => { if (!row.contains(event.relatedTarget)) hideTip(); };
+    row.hidden = !held.length;
+    row.setAttribute('aria-label', 'Milestones. Reached: ' + held.map(m => m.name).join(', '));
+  }
+  function openMilestones() {
+    const body = clear($('milestonesBody')), loans = rateMilestones(), next = loans.find(m => m.lost), sums = sumMilestones(), growth = growthMilestones();
+    let reached = 0;
+    for (const [title, list] of [['Keeping the loan healthy', healthMilestones()], ['Loan size', loans.filter(m => m.when || m === next)],
+      ['Portfolio size', growth.portfolio.filter(m => m.when || m === growth.portfolio.find(o => o.lost))],
+      ['Dividends earned', reachedAndNext(sums.dividends)], ['Monthly income', reachedAndNext(growth.income)], ['Dividend streak', reachedAndNext(growth.streak)],
+      ['Interest paid', reachedAndNext(sums.interest)]]) {
+      add(body, 'h3', title);
+      const wall = add(body, 'div', undefined, 'wall');
+      wall.style.setProperty('--across', 3);
+      for (const m of list) {
+        const state = !m.when ? '' : m.lost ? 'lost' : 'done', box = add(wall, 'div', undefined, 'badge ' + state);
+        if (state === 'done') reached++;
+        badge(box, m, state);
+        add(box, 'strong', m.name);
+        add(box, 'small', m.how);
+        add(box, 'span', state === 'done' ? '✓ ' + m.when : state === 'lost' ? 'Lost: ' + m.left : m.left, 'num');
+      }
+    }
+    $('milestonesCount').textContent = reached + ' reached';
+    add(body, 'p', 'Rates come from the table in your sheet. Change them there when prime moves.', 'note');
+    $('milestones').showModal();
+    $('milestones').scrollTop = 0;
+  }
+
+  /* ---------- Editors ---------- */
+
+  const editor = $('editor');
+  let fields = [], send, saving = false;
+
+  // arrows: lets the up and down keys change the value, up to this limit.
+  function field(parent, f) {
+    const label = add(parent, 'label', f.label), box = add(label, 'span', undefined, 'box');
+    if (f.unit === '$') add(box, 'span', '$');
+    f.input = add(box, 'input');
+    f.input.inputMode = f.ticker ? 'text' : 'decimal';
+    f.input.value = f.was === null ? '' : String(f.was);
+    if (f.name) f.input.setAttribute('aria-label', f.name);
+    if (f.unit === '%') add(box, 'span', '%');
+    if (f.arrows) f.input.onkeydown = e => {
+      const way = { ArrowUp: 1, ArrowDown: -1 }[e.key], v = f.now();
+      if (!way || e.metaKey || e.ctrlKey || e.altKey || isNaN(v)) return;
+      e.preventDefault();
+      f.input.value = round(Math.min(f.arrows, Math.max(0, v + way * (e.shiftKey ? 10 : 1))), 6);
+      f.input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    f.box = box;
+    f.now = () => {
+      if (f.ticker) return f.input.value.trim().toUpperCase();
+      const v = parseAmount(f.input.value);
+      return f.either && v !== null ? Math.abs(v) : v;
+    };
+    fields.push(f);
+    return f;
+  }
+  const changed = () => fields.filter(f => !Object.is(f.now(), f.was));
+  function problem(text) { $('editorError').textContent = text; $('editorError').hidden = !text; }
+  function openEditor(title, build) {
+    $('editorTitle').textContent = title;
+    $('editorNote').textContent = '';
+    problem('');
+    fields = [];
+    build(clear($('editorBody')));
+    if (!editor.open) editor.showModal();
+  }
+  function grouped(list) {
+    const out = {};
+    for (const f of list) (out[f.group] ||= {})[f.key] = f.scale ? round(f.now() / f.scale, 6) : f.now();
+    return out;
+  }
+
+  function editMonth(id) {
+    const months = data.months, logged = months.filter(m => m.loan !== null);
+    const m = [id, data.thisMonth, logged.at(-1)?.id, months[0].id].map(want => months.find(x => x.id === want)).find(Boolean);
+    openEditor('Edit a month', body => {
+      const pick = add(add(body, 'label', 'Month'), 'select');
+      for (const x of months) add(pick, 'option', x.month + (x.loan === null ? ' (empty)' : '')).value = x.id;
+      pick.value = m.id;
+      pick.onchange = () => {
+        if (changed().length) { pick.value = m.id; problem(`Save or cancel your changes to ${m.month} first.`); }
+        else { editMonth(pick.value); $('editorBody').querySelector('select').focus(); }
+      };
+      const box = add(body, 'div', undefined, 'fields');
+      field(box, { key: 'loan', label: 'Loan', unit: '$', was: m.loan, blank: true });
+      field(box, { key: 'portfolio', label: 'Portfolio', unit: '$', was: m.portfolio, blank: true });
+      const charges = field(box, { key: 'charges', label: 'Interest charges', unit: '$', was: m.charges === null ? null : Math.abs(m.charges), blank: true, either: true });
+      const dividends = field(box, { key: 'dividends', label: 'Dividends', unit: '$', was: m.dividends, blank: true });
+      field(box, { key: 'rate', label: 'Interest rate', unit: '%', was: m.rate, blank: true });
+      body.oninput = () => {
+        const c = charges.now(), d = dividends.now();
+        $('editorNote').textContent = c === null && d === null ? 'Profit fills in once you add charges or dividends.' : isNaN(c) || isNaN(d) ? '' : 'Profit: ' + money(d - c);
+      };
+      body.oninput();
+    });
+    send = (run, list) => run.saveMonth(m.id, Object.fromEntries(list.map(f => [f.key, f.now()])));
+  }
+
+  function editFunds() {
+    openEditor('Edit your stocks', body => {
+      const box = add(body, 'div', undefined, 'funds');
+      add(box, 'small', 'Target').setAttribute('aria-hidden', 'true');
+      const name = (color, ticker) => { const n = add(box, 'div', undefined, 'fund'); if (ticker) fundMark(n, ticker, color); else add(n, 'i').style.background = color; return n; };
+      for (const f of data.funds) {
+        add(name(fundColor(f), f.ticker), 'span', f.ticker);
+        field(box, { group: f.ticker, key: 'units', name: f.ticker + ' units you own', was: f.units, arrows: Infinity });
+        field(box, { group: f.ticker, key: 'target', name: f.ticker + ' target percent', unit: '%', was: f.target === null ? null : round(f.target * 100, 4), scale: 100, arrows: 100 });
+      }
+      let row = [];
+      const more = add(body, 'button', 'Add a ticker', 'addFund');
+      more.type = 'button';
+      more.hidden = data.funds.length >= data.room;
+      more.onclick = () => {
+        if (row.length) {
+          row.forEach(el => el.remove());
+          fields = fields.filter(f => f.group !== 'new');
+          row = [];
+        } else {
+          const cell = name(palette.extra), before = fields.length;
+          const ticker = field(cell, { group: 'new', key: 'ticker', name: 'New ticker', ticker: true, was: '' });
+          ticker.box.classList.add('ticker');
+          Object.assign(ticker.input, { placeholder: 'XDIV', autocapitalize: 'characters', spellcheck: false });
+          field(box, { group: 'new', key: 'units', name: 'New ticker units you own', was: null, arrows: Infinity }).input.value = '0';
+          field(box, { group: 'new', key: 'target', name: 'New ticker target percent', unit: '%', was: null, scale: 100, arrows: 100 });
+          row = [cell, ...fields.slice(before + 1).map(f => f.box.parentNode)];
+          ticker.input.focus();
+        }
+        more.textContent = row.length ? "Don't add" : 'Add a ticker';
+        problem('');
+        body.oninput();
+      };
+      body.oninput = () => {
+        const sum = fields.filter(f => f.key === 'target').reduce((n, f) => n + f.now(), 0);
+        $('editorNote').textContent = (isNaN(sum) ? '' : `Targets add up to ${round(sum, 2)}%` + (Math.abs(sum - 100) > .001 ? ', not 100%. ' : '. '))
+          + (row.length ? 'New tickers must trade on the TSX.' : 'Prices update by themselves.');
+      };
+      body.oninput();
+    });
+    send = (run, list) => {
+      const { new: added = null, ...changes } = grouped(list);
+      run.saveFunds(changes, added);
+    };
+  }
+
+  function editGoals() {
+    openEditor('Edit your goals', body => {
+      const box = add(body, 'div', undefined, 'fields');
+      for (const g of data.goals) {
+        add(box, 'div', g.name, 'fund');
+        field(box, { group: g.name, key: 'target', label: 'Goal', name: g.name + ' goal', unit: '$', was: g.target });
+        if (g.typed) field(box, { group: g.name, key: 'current', label: 'Now', name: g.name + ' now', unit: '$', was: g.current });
+      }
+      body.oninput = null;
+      $('editorNote').textContent = 'Saving a loan for your newest month also updates the loan here. Your portfolio total comes from your units and their prices.';
+    });
+    send = (run, list) => run.saveGoals(grouped(list));
+  }
+
+  function busy(on) {
+    saving = on;
+    problem('');
+    $('editorSave').disabled = $('editorCancel').disabled = on;
+    $('editorSave').textContent = on ? 'Saving…' : 'Save to sheet';
+    $('editorBody').inert = on;
+  }
+  function save(event) {
+    event.preventDefault();
+    if (saving) return;
+    const bad = fields.filter(f => {
+      const v = f.now();
+      f.box.classList.toggle('bad', f.ticker ? !v : v === null ? !f.blank : isNaN(v) || v < 0);
+      return f.box.classList.contains('bad');
+    });
+    if (bad.length) { problem(bad[0].ticker ? 'Please enter a ticker, like XDIV.' : 'Please enter a number, like 1234.56.'); bad[0].input.focus(); return; }
+    const list = changed();
+    if (!list.length) { editor.close(); return; }
+    busy(true);
+    send(google.script.run
+      .withFailureHandler(e => { busy(false); problem("Couldn't save: " + e.message); })
+      .withSuccessHandler(json => { busy(false); editor.close(); receive(json, 'Saved to your sheet at '); }), list);
+  }
+  function startEditing() {
+    $('editorForm').onsubmit = save;
+    $('editorCancel').onclick = () => editor.close();
+    editor.oncancel = event => { if (saving) event.preventDefault(); };
+    editor.onmousedown = event => {
+      if (event.target !== editor || saving || changed().length) return;
+      const r = editor.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) editor.close();
+    };
+    $('openMilestones').onclick = $('minis').onclick = openMilestones;
+    $('milestonesClose').onclick = () => $('milestones').close();
+    const editors = { profit: editMonth, assets: editMonth, dips: editFunds, mix: editFunds, goals: editGoals };
+    for (const item of document.querySelectorAll('.grid-stack-item')) {
+      const id = item.getAttribute('gs-id'), edit = editors[id];
+      if (!edit) continue;
+      item.querySelector('.edit').onclick = () => { if (data) edit(); };
+      item.querySelector('section').addEventListener('click', event => {
+        if (!data || arranging() || event.target.closest('.head, .toggles')) return;
+        const hit = edit === editMonth && event.target === $(id) && charts[id].getElementsAtEventForMode(event, 'index', { intersect: false }, true)[0];
+        const rows = id !== 'profit' ? drawn() : byYear ? [] : sixMonthsAhead();
+        edit(hit && rows[hit.index] ? rows[hit.index].id : undefined);
+      });
+    }
+  }
+
+  /* ---------- Reading the sheet ---------- */
+
+  function fail(e) { $('status').textContent = "Couldn't read your sheet: " + e.message; $('refresh').disabled = false; }
+  function receive(json, what) {
+    try {
+      const first = !data;
+      data = JSON.parse(json);
+      derived = {};
+      if (first) $('period').value = data.period;
+      show();
+      $('status').textContent = what + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      $('refresh').disabled = false;
+    } catch (e) { fail(e); }
+  }
+  function load() {
+    $('status').textContent = 'Reading your sheet…';
+    $('refresh').disabled = true;
+    google.script.run.withFailureHandler(fail).withSuccessHandler(json => receive(json, 'Read from your sheet at ')).getCharts();
+  }
+
+  load();
+  paint();
+  startGrid();
+  startToggles();
+  startStats();
+  startPlanner();
+  startEditing();
+  $('refresh').onclick = load;
+  $('period').onchange = drawDips;
+  $('theme').onclick = () => {
+    const name = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    store.set('charts-theme', name);
+    setTheme(name);
+  };
+  // Until someone picks a theme with the button, the page follows the device.
+  darkQuery.addEventListener('change', e => { if (!store.get('charts-theme')) setTheme(e.matches ? 'dark' : 'light'); });
+  document.fonts.load('600 13px Inter').then(() => { if (data) show(); }, () => {});
+</script>
+</body>
+</html>
