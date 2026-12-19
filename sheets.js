@@ -75,12 +75,46 @@
     store.set('charts-sheet', chosen);
   }
 
+  /*
+   * One sheet per Google account. The chosen sheet carries a Drive app property, so signing in on
+   * another device finds it again. drive.file only lists files this site created or was given,
+   * which is why the name fallback can't match an unrelated sheet the visitor never picked here.
+   */
+  const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+  async function drive(path, init = {}) {
+    const res = await fetch(DRIVE + path, { ...init, headers: { Authorization: 'Bearer ' + token, ...(init.body && { 'Content-Type': 'application/json' }) } });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error?.message || `Google Drive answered ${res.status}.`);
+    return json;
+  }
+  async function findMine() {
+    const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and "
+      + "(appProperties has { key='chartsSite' and value='1' } or name='Charts tracker')";
+    const r = await drive('?' + new URLSearchParams({ q, orderBy: 'modifiedTime desc', pageSize: '20', fields: 'files(id,name,appProperties)' }));
+    const files = r.files || [];
+    const chosenAt = f => f.appProperties?.chartsSite === '1' ? Number(f.appProperties.chartsChosen) || 1 : 0;
+    const best = files.slice().sort((a, b) => chosenAt(b) - chosenAt(a))[0];
+    return best ? { id: best.id, name: best.name } : null;
+  }
+  // Marking is a nicety for the next device, so a failure here shouldn't stop the page.
+  function markMine(id) {
+    return drive('/' + encodeURIComponent(id) + '?fields=id', { method: 'PATCH', body: JSON.stringify({ appProperties: { chartsSite: '1', chartsChosen: String(Date.now()) } }) })
+      .catch(e => console.warn('Could not mark the sheet as yours:', e.message));
+  }
+
   /** Resolves once there is a token and a sheet, showing the setup dialog until there are. */
   function ready() {
     if (token && sheet) return Promise.resolve();
-    return new Promise(ok => { waiting.push(ok); showSetup(); });
+    return new Promise(ok => { waiting.push(ok); settle(); });
   }
-  function settle() {
+  let looking = null;
+  async function settle() {
+    if (token && !sheet) {
+      looking = looking || findMine().catch(e => { console.warn('Could not look for your sheet:', e.message); return null; });
+      const found = await looking;
+      looking = null;
+      if (found && !sheet) { useSheet(found); markMine(found.id); }
+    }
     if (!token || !sheet) return showSetup();
     setup.close();
     nameButton();
@@ -133,23 +167,27 @@
           : 'Sign in with Google to chart your own sheet. Your numbers stay in your Google Drive: this site has no server, and it can only open sheets you pick or create here.'),
         error, el('div', { className: 'actions' }, go));
     } else {
-      const make = el('button', { className: 'save', type: 'button' }, 'Create a new sheet');
-      const open = el('button', { type: 'button' }, 'Use a sheet I already have');
-      busyButton(make, 'Creating your sheet…', async () => { useSheet(await createSheet()); settle(); reload(); });
+      const make = el('button', { className: 'save', type: 'button' }, 'Create my sheet');
+      const open = el('button', { type: 'button' }, sheet ? 'Use a different sheet' : 'Use a sheet I already have');
+      busyButton(make, 'Creating your sheet…', async () => {
+        const made = (await findMine()) || await createSheet();
+        useSheet(made); await markMine(made.id); settle(); reload();
+      });
       busyButton(open, 'Opening Google Drive…', async () => {
         setup.close();
         const chosen = await pick();
         if (!chosen) return showSetup();
         useSheet(chosen);
         try { await tables_(); } catch (e) { useSheet(null); throw e; }
+        await markMine(chosen.id);
         settle(); reload();
       });
       const kids = [
         el('h2', { id: 'setupTitle' }, managing ? 'Your sheet' : 'Pick your sheet'),
         el('p', {}, managing && sheet
-          ? el('span', {}, 'Charts come from ', el('a', { href: `https://docs.google.com/spreadsheets/d/${sheet.id}/edit`, target: '_blank', rel: 'noopener' }, sheet.name || 'your sheet'), '. You can switch to another sheet or make a new one.')
-          : 'Start a new sheet in your Google Drive, or open one you made here before. You add your funds and months once it opens.'),
-        el('div', { className: 'stack' }, make, open), error
+          ? el('span', {}, 'Charts come from ', el('a', { href: `https://docs.google.com/spreadsheets/d/${sheet.id}/edit`, target: '_blank', rel: 'noopener' }, sheet.name || 'your sheet'), '. Every device you sign in on opens this sheet.')
+          : 'This site keeps your numbers in one sheet in your Google Drive. You add your funds and months once it opens.'),
+        el('div', { className: 'stack' }, ...(sheet ? [open] : [make, open])), error
       ];
       const actions = el('div', { className: 'actions' });
       if (managing) {

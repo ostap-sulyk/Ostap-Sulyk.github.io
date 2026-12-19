@@ -14,7 +14,7 @@ creates on this site, so Google doesn't require a security review.
 ## One-time setup in Google Cloud (about 15 minutes)
 
 1. Go to console.cloud.google.com and create a project, for example "Charts".
-2. **APIs & Services → Library**: enable **Google Sheets API** and **Google Picker API**.
+2. **APIs & Services → Library**: enable **Google Sheets API**, **Google Drive API** and **Google Picker API**.
 3. **Google Auth Platform → Branding**: app name "Charts", your support email, then **Audience → External**.
    Under **Data access**, add the scope `https://www.googleapis.com/auth/drive.file`.
    Then **Audience → Publish app**. While it's in "Testing", only people you add as test users can sign in.
