@@ -133,13 +133,13 @@
           : 'Sign in with Google to chart your own sheet. Your numbers stay in your Google Drive: this site has no server, and it can only open sheets you pick or create here.'),
         error, el('div', { className: 'actions' }, go));
     } else {
-      const ticker = el('input', { value: 'XEQT', autocapitalize: 'characters', spellcheck: false, ariaLabel: 'First ticker' });
       const make = el('button', { className: 'save', type: 'button' }, 'Create a new sheet');
       const open = el('button', { type: 'button' }, 'Use a sheet I already have');
-      busyButton(make, 'Creating your sheet…', async () => { useSheet(await createSheet(ticker.value)); settle(); reload(); });
+      busyButton(make, 'Creating your sheet…', async () => { useSheet(await createSheet()); settle(); reload(); });
       busyButton(open, 'Opening Google Drive…', async () => {
+        setup.close();
         const chosen = await pick();
-        if (!chosen) return;
+        if (!chosen) return showSetup();
         useSheet(chosen);
         try { await tables_(); } catch (e) { useSheet(null); throw e; }
         settle(); reload();
@@ -148,8 +148,7 @@
         el('h2', { id: 'setupTitle' }, managing ? 'Your sheet' : 'Pick your sheet'),
         el('p', {}, managing && sheet
           ? el('span', {}, 'Charts come from ', el('a', { href: `https://docs.google.com/spreadsheets/d/${sheet.id}/edit`, target: '_blank', rel: 'noopener' }, sheet.name || 'your sheet'), '. You can switch to another sheet or make a new one.')
-          : 'Start a new sheet with the right columns, or open one you made from it before.'),
-        el('label', {}, 'First fund to track (TSX ticker)', el('span', { className: 'box' }, ticker)),
+          : 'Start a new sheet in your Google Drive, or open one you made here before. You add your funds and months once it opens.'),
         el('div', { className: 'stack' }, make, open), error
       ];
       const actions = el('div', { className: 'actions' });
@@ -386,7 +385,6 @@
     amount_(added.units);
     const free = tickers.indexOf(''), from = tickers.findIndex(Boolean);
     if (free < 0) throw new Error(`Your sheet has room for ${ROOM} tickers, and all ${ROOM} are in use.`);
-    if (from < 0) throw new Error('Your stocks table is empty, so there is no row to copy the formulas from.');
     const row = t.first + free, source = t.first + from;
     if (block_(t, row, COL.ticker, 1, 9)[0].join('') !== '') throw new Error(`Row ${row} of the stocks table has something in it, so nothing was saved.`);
 
@@ -394,7 +392,8 @@
     const undo = () => api(at() + '/values:batchClear', { method: 'POST', body: { ranges: [span] } });
     const grid = r => ({ sheetId: t.sheetId, startRowIndex: r - 1, endRowIndex: r, startColumnIndex: COL.ticker - 1, endColumnIndex: COL.ticker + 8 });
     try {
-      await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ copyPaste: { source: grid(source), destination: grid(row), pasteType: 'PASTE_NORMAL' } }] } });
+      if (from < 0) await commit(fundRow(row, t.first));
+      else await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ copyPaste: { source: grid(source), destination: grid(row), pasteType: 'PASTE_NORMAL' } }] } });
       await commit([
         { row, column: COL.ticker, value: ticker },
         { row, column: COL.price, formula: `=GOOGLEFINANCE("TSE:"&I${row},"price")` },
@@ -416,6 +415,20 @@
       await coverAllFunds_(t);
     } catch (e) { await undo(); throw e; }
     return undo;
+  }
+
+  const payout = r => `=IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Annual Dividend')]/div[contains(@class,'font-semibold')]"),1,1)),"[0-9.]+")),"")`;
+  const yieldOf = r => `=IFERROR(VALUE(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Dividend Yield')]/div[contains(@class,'font-semibold')]"),1,1)),"")`;
+  /** One stocks row's formulas. The first fund in the table is the base the others are sized against. */
+  function fundRow(r, first) {
+    const last = first + ROOM - 1;
+    return [
+      { row: r, column: 12, formula: `=J${r}*K${r}` },
+      { row: r, column: 13, formula: `=IFERROR(L${r}/SUM($L$${first}:$L$${last}),0)` },
+      { row: r, column: 15, formula: `=IF(I${r}=$I$${first},"base",MAX(0,ROUND($L$${first}/$N$${first}*N${r}/J${r})-K${r}))` },
+      { row: r, column: 16, formula: payout(r) },
+      { row: r, column: 17, formula: yieldOf(r) }
+    ];
   }
 
   async function coverAllFunds_(t) {
@@ -447,8 +460,7 @@
 
   /* ---------- A new sheet laid out the way the page reads it ---------- */
 
-  async function createSheet(first) {
-    const ticker = cleanTicker(first || 'XEQT');
+  async function createSheet() {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
     const made = await fetchJSON(SHEETS, {
       properties: { title: 'Charts tracker', timeZone: zone, locale: 'en_CA' },
@@ -458,7 +470,7 @@
       ]
     });
     const id = made.spreadsheetId, base = '/' + encodeURIComponent(id);
-    const t = template(ticker);
+    const t = template();
     await fetchJSON(SHEETS + base + '/values:batchUpdate', { valueInputOption: 'USER_ENTERED', data: t.values });
     await fetchJSON(SHEETS + base + ':batchUpdate', { requests: t.requests });
     return { id, name: 'Charts tracker' };
@@ -471,7 +483,7 @@
     return json;
   }
 
-  function template(ticker) {
+  function template() {
     const values = [], put = (range, rows) => values.push({ range, values: rows });
     const site = location.origin + location.pathname;
     const MONTHS_AHEAD = 60, last = 2 + MONTHS_AHEAD;
@@ -494,11 +506,7 @@
     put(`Sheet1!A3:A${last}`, rows);
     put('Sheet1!H3', [['=SUM(F3:F)']]);
 
-    const payout = r => `=IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Annual Dividend')]/div[contains(@class,'font-semibold')]"),1,1)),"[0-9.]+")),"")`;
-    const yieldOf = r => `=IFERROR(VALUE(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Dividend Yield')]/div[contains(@class,'font-semibold')]"),1,1)),"")`;
-    put('Sheet1!I3:S3', [[ticker, '=GOOGLEFINANCE("TSE:"&I3,"price")', 0, '=J3*K3', '=IFERROR(L3/SUM($L$3:$L$7),0)', 1,
-      '=IF(I3=$I$3,"base",MAX(0,ROUND($L$3/$N$3*N3/J3)-K3))', payout(3), yieldOf(3),
-      '=IFERROR(SUMPRODUCT(L3:L7,Q3:Q7)/SUM(L3:L7),0)', '=IFERROR(SUMPRODUCT(N3:N7,Q3:Q7)/SUM(N3:N7),0)']]);
+    put('Sheet1!R3:S3', [['=IFERROR(SUMPRODUCT(L3:L7,Q3:Q7)/SUM(L3:L7),0)', '=IFERROR(SUMPRODUCT(N3:N7,Q3:Q7)/SUM(N3:N7),0)']]);
 
     put('Sheet1!T3:X4', [
       ['Loan', 100000, '=IFERROR(INDEX(FILTER(B3:B,B3:B<>""),COUNT(B3:B)),0)', '=IF(U3=0,0,V3/U3)', '=MAX(0,1-W3)'],
