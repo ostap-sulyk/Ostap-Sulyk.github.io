@@ -138,6 +138,8 @@
   .toggles button[data-name][aria-pressed="false"] i { background: none !important; border-color: var(--faint) !important; }
   .toggles .by { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .toggles .by select { margin-right: 6px; }
+  .toggles .by .ahead { display: grid; place-items: center; margin-right: 6px; }
+  .toggles .by .ahead svg { width: 22px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   @media (max-width: 420px) { .toggles { gap: 6px; } .toggles button[data-name] { gap: 6px; padding: 0 10px; } }
   .toggles .by button { padding: 0 10px; border-radius: 8px; background: none; box-shadow: none; color: var(--faint); font-weight: 600; }
   .toggles .by button[aria-pressed="true"] { color: var(--text); background: var(--fill); }
@@ -679,13 +681,13 @@
     ctx.restore();
   } };
   const yearLabels = { id: 'yearLabels', afterDatasetsDraw(chart) {
-    const rows = profitRows(), at = chart.data.datasets.findIndex(s => s.label === 'Projected profit');
+    const rows = profitRows(), at = chart.data.datasets.findIndex(s => s.label === (ahead ? 'Projected profit' : 'Profit'));
     if (!chart.isDatasetVisible(at) || chart.chartArea.width / rows.length < 52) return;
     const ctx = chart.ctx;
     textStyle(ctx, '600 13px Inter, system-ui, sans-serif');
     ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = palette.surface;
     rows.forEach((y, i) => {
-      const v = y.coming ? y.projProfit : y.profit, text = money(v, 0);
+      const v = y.coming && ahead ? y.projProfit : y.profit, text = money(v, 0);
       const x = chart.scales.x.getPixelForValue(i), top = chart.scales.y.getPixelForValue(v) - 10;
       ctx.strokeText(text, x, top);
       ctx.fillText(text, x, top);
@@ -698,15 +700,16 @@
   const SERIES = [['Charges', 'blue'], ['Dividends', 'green'], ['Profit', 'gold']];
   const shown = { Charges: true, Dividends: true, Profit: true };
   let byYear = store.get('charts-profit-by') === 'Years';
-  // How many logged months the chart reaches back. The projection after them is always drawn.
+  // How many logged months the chart reaches back. The projection after them is drawn only when asked for.
   const SPANS = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, '2Y': 24, 'All': Infinity };
   let span = SPANS[store.get('charts-profit-span')] ? store.get('charts-profit-span') : 'All';
+  let ahead = store.get('charts-profit-ahead') === true;
   function profitRows() {
     const months = sixMonthsAhead(), last = months.findLastIndex(m => m.profit !== null);
     const from = last < 0 || span === 'All' ? 0 : Math.max(0, last - SPANS[span] + 1);
-    if (!byYear) return months.slice(from);
+    if (!byYear) return ahead || last < 0 ? months.slice(from) : months.slice(from, last + 1);
     const first = months[from]?.id.slice(0, 4) || '';
-    return years().filter(y => y.month >= first);
+    return years().filter(y => y.month >= first && (ahead || y.logged));
   }
   const seriesOf = set => SERIES.find(([name]) => set.label.toLowerCase().endsWith(name.toLowerCase()))?.[0];
 
@@ -751,7 +754,7 @@
     applyShown();
   }
   function applyShown() {
-    charts.profit.data.datasets.forEach((set, i) => charts.profit.setDatasetVisibility(i, shown[seriesOf(set)]));
+    charts.profit.data.datasets.forEach((set, i) => charts.profit.setDatasetVisibility(i, shown[seriesOf(set)] && (ahead || !set.label.startsWith('Projected'))));
     charts.profit.update();
     $('toggles').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', shown[b.dataset.name]));
   }
@@ -771,14 +774,29 @@
     range.onchange = () => { span = range.value; store.set('charts-profit-span', span); if (data) drawProfit(); };
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Group by');
+    const projections = add(group, 'button', undefined, 'ahead');
+    projections.type = 'button';
+    projections.title = projections.ariaLabel = 'Show projections';
+    projections.setAttribute('aria-pressed', ahead);
+    // A solid line running on as a dashed one, like the chart's own projection.
+    const icon = addSvg(projections, 'svg', { viewBox: '0 0 24 12', 'aria-hidden': 'true' });
+    addSvg(icon, 'path', { d: 'M2 10l4-4 3 2 4-3' });
+    addSvg(icon, 'path', { d: 'M13 5l9-3', 'stroke-dasharray': '2.5 2.5' });
+    projections.onclick = () => {
+      ahead = !ahead;
+      store.set('charts-profit-ahead', ahead);
+      projections.setAttribute('aria-pressed', ahead);
+      if (data) drawProfit();
+    };
     for (const name of ['Months', 'Years']) {
-      const b = add(group, 'button', name);
-      b.type = 'button';
+      const b = add(group, 'button', name[0]);
+      b.type = 'button'; b.dataset.by = name;
+      b.title = b.ariaLabel = 'By ' + name.toLowerCase();
       b.setAttribute('aria-pressed', (name === 'Years') === byYear);
       b.onclick = () => {
         byYear = name === 'Years';
         store.set('charts-profit-by', name);
-        group.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+        group.querySelectorAll('[data-by]').forEach(x => x.setAttribute('aria-pressed', x === b));
         if (data) drawProfit();
       };
     }
