@@ -4,6 +4,7 @@ The charts page as a public website. Each visitor signs in with Google and the p
 **their own** sheet straight from the browser. There is no server, and you never see anyone's data.
 
 - `index.html`: built from the React app in `../charts-app` by `./build.sh`. Rebuild after every change there.
+- `charts/`: sends old links from `/charts/` (where the site used to be) to the same pages at the root.
 - `sheets.js`: sign-in, the sheet picker, a new-sheet template, and the same reads and saves as Code.gs.
   If you change the sheet layout in Code.gs, change it here too.
 - `config.js`: three public values from your Google Cloud project (below).
