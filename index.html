@@ -104,7 +104,7 @@
   .grid-stack > .grid-stack-item > section.grid-stack-item-content { display: flex; flex-direction: column; overflow: hidden; color: inherit; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--card-edge) border-box; border: 1px solid transparent; border-radius: 16px; box-shadow: var(--card-shadow); padding: 14px 20px 18px; }
   .grid-stack > :is(.ui-draggable-dragging, .ui-resizable-resizing) > section.grid-stack-item-content { box-shadow: 0 16px 40px rgba(0, 0, 0, .25); opacity: 1; }
   .grid-stack > .grid-stack-placeholder > .placeholder-content { background: color-mix(in srgb, var(--accent) 14%, transparent); border: 2px dashed var(--accent); border-radius: 16px; }
-  .ready:not(.arranging) [gs-id]:not([gs-id="stats"]) > section { cursor: pointer; }
+  .ready:not(.arranging) [gs-id]:not([gs-id="stats"]) > section { cursor: pointer; touch-action: manipulation; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin-bottom: 10px; }
   .head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .more, .head select { min-height: 30px; padding-block: 0; font-size: 13px; }
@@ -1799,12 +1799,22 @@
     $('openMilestones').onclick = $('minis').onclick = openMilestones;
     $('milestonesClose').onclick = () => $('milestones').close();
     const editors = { profit: editMonth, assets: editMonth, dips: editFunds, mix: editFunds, goals: editGoals };
+    // On a touch screen a card opens its editor on a double tap, so a stray tap while scrolling or reading a chart doesn't.
+    const touch = matchMedia('(pointer: coarse)');
+    let lastTap = null;
+    const secondTap = (id, event) => {
+      const now = event.timeStamp, near = lastTap && lastTap.id === id && now - lastTap.time < 400
+        && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 40;
+      lastTap = near ? null : { id, time: now, x: event.clientX, y: event.clientY };
+      return near;
+    };
     for (const item of document.querySelectorAll('.grid-stack-item')) {
       const id = item.getAttribute('gs-id'), edit = editors[id];
       if (!edit) continue;
       item.querySelector('.edit').onclick = () => { if (data) edit(); };
       item.querySelector('section').addEventListener('click', event => {
         if (!data || arranging() || event.target.closest('.head, .series')) return;
+        if (touch.matches && !secondTap(id, event)) return;
         const hit = edit === editMonth && event.target === $(id) && charts[id].getElementsAtEventForMode(event, 'index', { intersect: false }, true)[0];
         const rows = id !== 'profit' ? drawn() : byYear ? [] : profitRows();
         edit(hit && rows[hit.index] ? rows[hit.index].id : undefined);
