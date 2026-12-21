@@ -856,13 +856,13 @@
       ? { label: 'Annual salary', value: money(profit.average * 12, 0), unit: '/yr', down: profit.average < 0, color: 'gold', icon: 'salary', wideOnly: true,
           note: `Average profit times 12: what this pays you in a year at the pace of ${span}.` }
       : { label: 'Annual salary', value: none, note: 'Needs a full month', color: 'gold', icon: 'salary', wideOnly: true };
-    const list = [averageTile('Dividends', 'green', 'coins', m => m.dividends), averageTile('Charges', 'blue', 'receipt', m => -m.charges), profit, salary];
+    const list = [averageTile('Dividends', 'green', 'coins', m => m.dividends), averageTile('Charges', 'blue', 'receipt', m => -m.charges), profit];
 
-    if (a.charges === null || a.dividends === null || !loan) return list;
+    if (a.charges === null || a.dividends === null || !loan) return [...list, salary];
     const out = -a.charges * 12, income = a.dividends * 12, room = (income - out) / loan;
     list.push({ label: 'Rate cushion', value: (room * 100).toFixed(2), unit: 'pts', down: room < 0, icon: 'cushion',
       note: `How far the interest rate can rise before dividends stop covering it. You pay ${percent(out / loan, 2)}; dividends cover up to ${percent(income / loan, 2)}.` });
-    return list;
+    return [...list, salary];
   }
   const STAT_ICONS = {
     coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
