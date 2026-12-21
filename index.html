@@ -211,6 +211,12 @@
   .goal strong:first-child { grid-area: name; }
   .goal strong.num { grid-area: share; }
   .goal small { grid-area: amount; }
+  /* Assets vs liability: no visible title, so the pencil shares the chart legend's line. */
+  .grid-stack-item[gs-id="assets"] > section { position: relative; }
+  .ready:not(.arranging) [gs-id="assets"] .head { position: absolute; top: 14px; right: 20px; z-index: 1; margin: 0; }
+  .arranging [gs-id="assets"] h2 { position: static; width: auto; height: auto; clip-path: none; }
+  @media (max-width: 760px) { .ready:not(.arranging) [gs-id="assets"] .head { top: 12px; right: 14px; } }
+
   /* DipFinder */
   .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: center; gap: clamp(8px, 4cqh, 18px); }
   .grid-stack-item[gs-id="dips"] > section { container-type: size; }
@@ -339,7 +345,7 @@
       <div class="stats" id="stats"></div>
     </section></div>
     <div class="grid-stack-item" gs-id="assets"><section class="grid-stack-item-content">
-      <div class="head"><h2>Assets vs liability</h2><button class="edit" type="button" aria-label="Edit Assets vs liability" title="Edit Assets vs liability"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="head"><h2 class="sr">Assets vs liability</h2><button class="edit" type="button" aria-label="Edit Assets vs liability" title="Edit Assets vs liability"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
       <div class="plot"><canvas id="assets" role="img" aria-label="Portfolio and loan by month"></canvas></div>
     </section></div>
     <div class="grid-stack-item" gs-id="dips"><section class="grid-stack-item-content">
