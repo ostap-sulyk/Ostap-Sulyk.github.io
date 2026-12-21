@@ -242,12 +242,19 @@
   .bar { grid-area: bar; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
   .bar i { display: block; height: 100%; min-width: 8px; border-radius: 4px; background: var(--green); }
   @container (max-height: 250px) { .goal { row-gap: 3px; } .bar { height: 6px; } }
-  @container (max-height: 130px) { .goal.tier { display: none; } }
+  @container (max-height: 80px) { .goal.tier { display: none; } }
   @container (max-height: 200px) {
     .goals { gap: 6px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
     .goal { grid-column: 1 / -1; grid-template: "name bar amount share" auto; grid-template-columns: subgrid; }
   }
   @container (max-height: 200px) and (max-width: 380px) { .goal small { display: none; } }
+  /* A short card squeezes the rows together before it gives one up. */
+  @container (max-height: 130px) {
+    [gs-id="goals"] .head { min-height: 28px; margin-bottom: 2px; }
+    [gs-id="goals"] .edit { width: 28px; min-height: 28px; }
+    .goals { gap: 2px; }
+    .goal { line-height: 18px; }
+  }
 
   /* Dialogs */
   dialog { width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); margin: auto; padding: 22px; border: 1px solid transparent; border-radius: 24px; color: inherit; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--card-edge) border-box; box-shadow: 0 24px 70px rgba(0, 0, 0, .35); }
