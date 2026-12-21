@@ -1565,13 +1565,18 @@
   function growthMilestones() {
     const look = (shape, icon) => i => ({ metal: TIERS[i], shape, icon });
     const worth = data.months.filter(m => m.portfolio !== null), now = worth.at(-1)?.portfolio || 0;
-    let best = 0, run = 0, longest = 0;
-    const firstIncome = {}, firstRun = {};
+    let best = 0, average = 0, run = 0, longest = 0;
+    const firstIncome = {}, firstRun = {}, kept = [];
     for (const m of data.months) {
-      // What's left of the month's dividends once the loan's interest is paid.
-      const kept = m.dividends === null ? null : m.dividends + (m.charges || 0);
-      if (kept !== null && kept > best) best = kept;
-      for (const [at] of INCOME_STEPS) if (!firstIncome[at] && best >= at) firstIncome[at] = m.month;
+      // Income is the same average as Key numbers: what dividends leave once the loan's interest is paid,
+      // over the last 9 full months, counted from the first dividend.
+      if (m.id < data.thisMonth && m.dividends !== null && m.charges !== null && (kept.length || m.dividends > 0)) {
+        kept.push(m.dividends + m.charges);
+        const last = kept.slice(-9);
+        average = last.reduce((n, v) => n + v, 0) / last.length;
+        best = Math.max(best, average);
+        for (const [at] of INCOME_STEPS) if (!firstIncome[at] && average >= at) firstIncome[at] = m.month;
+      }
       if (m.dividends === null || !m.charges) continue;
       run = m.dividends >= Math.abs(m.charges) ? run + 1 : 0;
       longest = Math.max(longest, run);
@@ -1582,8 +1587,8 @@
       // Portfolio value goes down as well as up, so a step can be lost like a loan step.
       portfolio: PORTFOLIO_STEPS.map(([at, name], i) => ({ name, how: `${brief(at)} portfolio`, says: `Your portfolio reached ${brief(at)}`, ladder: 'portfolio', ...look('brilliant')(i),
         when: worth.find(m => m.portfolio >= at)?.month, lost: now < at, share: now / at, left: (at - now < 100000 ? money(at - now, 0) : brief(at - now)) + ' to go' })),
-      income: INCOME_STEPS.map(([at, name], i) => ({ name, how: `${brief(at)} a month after interest`, says: `Dividends after interest reached ${brief(at)} in one month`, ladder: 'income', ...look('cushion')(i),
-        when: firstIncome[at], share: best / at, left: 'Best: ' + money(best, 0) })),
+      income: INCOME_STEPS.map(([at, name], i) => ({ name, how: `${brief(at)} a month after interest, on average`, says: `Your average monthly profit reached ${brief(at)}`, ladder: 'income', ...look('cushion')(i),
+        when: firstIncome[at], share: average / at, left: 'Average now: ' + money(average, 0) + (best > average ? ` · best ${money(best, 0)}` : '') })),
       streak: STREAK_STEPS.map(([at, name], i) => ({ name, how: `Dividends beat interest ${months(at)} in a row`, ladder: 'streak', ...look('marquise')(i),
         when: firstRun[at], share: run / at, left: `Now ${run} of ${at}` + (longest > run ? ` · best ${longest}` : '') }))
     };
