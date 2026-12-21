@@ -119,7 +119,9 @@
   .arranging .head { cursor: grab; }
   .arranging .head:active { cursor: grabbing; }
   .arranging .head h2::before { content: "\283F"; margin-right: 8px; color: var(--accent); font-weight: 400; }
-  .arranging :is(.edit, .more, .minis) { display: none !important; }
+  .arranging :is(.edit, .more) { display: none !important; }
+  /* Badges stay in sight while editing, to show how many fit at each size, but don't open their dialog. */
+  .arranging .minis { pointer-events: none; }
   /* Stretches the drag handle over the whole card. Phones keep the title bar only, so the page can still scroll. */
   @media (min-width: 761px) { .arranging .head::after { content: ""; position: absolute; inset: 0; z-index: 5; } }
   .grid-stack > .grid-stack-item > .ui-resizable-handle { display: grid !important; place-items: center; background: none; transform: none; }
