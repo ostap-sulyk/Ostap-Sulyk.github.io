@@ -207,7 +207,7 @@
   .minis span { width: 28px; height: 28px; }
   .minis canvas { display: block; width: 28px; height: 28px; }
   .minis .glow { display: none; }
-  .goals { display: grid; gap: clamp(8px, 50cqh - 120px, 18px); align-content: start; flex: 1; min-height: 0; }
+  .goals { display: grid; gap: 8px; align-content: space-between; flex: 1; min-height: 0; }
   .goal { display: grid; grid-template: "name share" "bar bar" "amount amount" / 1fr auto; gap: 6px 12px; align-items: center; }
   .goal strong { font-weight: 600; }
   .goal strong:first-child { grid-area: name; }
@@ -220,7 +220,7 @@
   @media (max-width: 760px) { .ready:not(.arranging) [gs-id="assets"] .head { top: 12px; right: 14px; } }
 
   /* DipFinder */
-  .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: clamp(4px, 4cqh, 10px); }
+  .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: space-between; gap: 4px; }
   /* A short card keeps every row in view: less room under the title, tighter rows. */
   @container (max-height: 240px) {
     [gs-id="dips"] .head { margin-bottom: 4px; }
@@ -512,7 +512,7 @@
     grid.setAnimation(false); // Otherwise the charts fly in on every visit.
     $('grid').style.setProperty('--cols', layout.columns);
     grid.column(layout.columns, 'none');
-    grid.engine.nodes.forEach(n => grid.update(n.el, { minH: { goals: 4, dips: 4, stats: 2 }[n.id] || 8, minW: layout.minW }));
+    grid.engine.nodes.forEach(n => grid.update(n.el, { minH: { goals: 4, dips: 5, stats: 2 }[n.id] || 8, minW: layout.minW }));
     grid.load(items, false);
   }
   const placeSaved = () => place(savedLayout() || standardLayout());
