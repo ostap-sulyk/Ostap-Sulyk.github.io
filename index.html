@@ -149,6 +149,7 @@
   .stat { display: flex; align-items: center; gap: 7px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--fill); border-radius: 0 6px 6px 0; font-size: 15px; line-height: 22px; font-weight: 500; letter-spacing: -.01em; white-space: nowrap; cursor: help; -webkit-tap-highlight-color: transparent; }
   .stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .stat svg { flex: none; width: 16px; height: 16px; color: var(--soft); }
+  .stat.tinted svg { color: var(--series); }
   .stat strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
   .stat .unit { margin-left: 2px; font-size: 12px; color: var(--faint); }
   .stat .arrow { flex: none; font-size: 12px; color: color-mix(in srgb, var(--series) 85%, var(--text)); }
@@ -778,13 +779,13 @@
     full = full.slice(Math.max(0, full.findIndex(m => m.dividends > 0)));
 
     const recent = full.slice(-9), span = recent.length === 1 ? 'the last full month' : `the last ${recent.length} full months`;
-    const averageTile = (name, color, value) => {
-      if (!recent.length) return { label: 'Average ' + name.toLowerCase(), value: none, note: 'Needs a full month', color };
+    const averageTile = (name, color, icon, value) => {
+      if (!recent.length) return { label: 'Average ' + name.toLowerCase(), value: none, note: 'Needs a full month', color, icon };
       const average = recent.reduce((n, m) => n + value(m), 0) / recent.length;
-      return { label: 'Average ' + name.toLowerCase(), value: money(average, 0), unit: '/mo', down: average < 0, color,
+      return { label: 'Average ' + name.toLowerCase(), value: money(average, 0), unit: '/mo', down: average < 0, color, icon,
         note: `${name} per month, averaged over ${span}: ${money(average)}.` };
     };
-    const list = [averageTile('Dividends', 'green', m => m.dividends), averageTile('Charges', 'blue', m => -m.charges), averageTile('Profit', 'gold', m => m.dividends + m.charges)];
+    const list = [averageTile('Dividends', 'green', 'coins', m => m.dividends), averageTile('Charges', 'blue', 'receipt', m => -m.charges), averageTile('Profit', 'gold', 'rise', m => m.dividends + m.charges)];
 
     if (a.charges === null || a.dividends === null || !loan) return list;
     const out = -a.charges * 12, income = a.dividends * 12, room = (income - out) / loan;
@@ -793,6 +794,9 @@
     return list;
   }
   const STAT_ICONS = {
+    coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+    rise: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
     cushion: '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>'
   };
   const ARROWS = { up: '▲', down: '▼', flat: '▶' };
@@ -804,7 +808,8 @@
       if (s.color) {
         box.style.setProperty('--series', `var(--${s.color})`);
         if (s.dir) add(box, 'i', ARROWS[s.dir], 'arrow');
-        else add(box, 'i', undefined, 'dot');
+        else if (!s.icon) add(box, 'i', undefined, 'dot');
+        else box.classList.add('tinted');
       }
       add(box, 'span', s.label + ': ', 'sr');
       const value = add(box, 'strong', s.value, 'num');
