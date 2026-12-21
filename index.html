@@ -133,7 +133,7 @@
   /* Profit over time */
   /* The series buttons stand in for the title; the real title is for screen readers. */
   .toggles { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
-  [gs-id="profit"] .head { align-items: flex-start; }
+  :is([gs-id="profit"], [gs-id="assets"]) .head { align-items: flex-start; }
   .toggles button, .series button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: 13px; }
   .series { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .series i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid; }
@@ -213,11 +213,6 @@
   .goal strong:first-child { grid-area: name; }
   .goal strong.num { grid-area: share; }
   .goal small { grid-area: amount; }
-  /* Assets vs liability: no visible title, so the pencil shares the chart legend's line. */
-  .grid-stack-item[gs-id="assets"] > section { position: relative; }
-  .ready:not(.arranging) [gs-id="assets"] .head { position: absolute; top: 14px; right: 20px; z-index: 1; margin: 0; }
-  .arranging [gs-id="assets"] h2 { position: static; width: auto; height: auto; clip-path: none; }
-  @media (max-width: 760px) { .ready:not(.arranging) [gs-id="assets"] .head { top: 12px; right: 14px; } }
 
   /* DipFinder */
   .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: safe center; gap: clamp(4px, 4cqh, 18px); }
@@ -324,7 +319,8 @@
     .stats { grid-template-columns: repeat(4, minmax(max-content, 1fr)); }
     .stat.wide-only { display: none; }
     .arranging [gs-id="stats"] .head { min-height: 22px; margin-bottom: 8px; }
-    .arranging [gs-id="stats"] h2 { position: static; width: auto; height: auto; clip-path: none; }
+    /* Phones drag cards by the title bar, and Key numbers has no visible title: the grip alone stands in. */
+    .arranging [gs-id="stats"] .head::before { content: "\283F"; color: var(--accent); }
     /* One column: only the height can change. */
     .grid-stack > .grid-stack-item > .ui-resizable-handle:not(.ui-resizable-n, .ui-resizable-s) { display: none !important; }
     .grid-stack > .grid-stack-item > :is(.ui-resizable-n, .ui-resizable-s) { height: 22px; }
@@ -354,8 +350,8 @@
       <div class="stats" id="stats"></div>
     </section></div>
     <div class="grid-stack-item" gs-id="assets"><section class="grid-stack-item-content">
-      <div class="head"><h2 class="sr">Assets vs liability</h2><button class="edit" type="button" aria-label="Edit Assets vs liability" title="Edit Assets vs liability"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
-      <div class="plot"><canvas id="assets" role="img" aria-label="Portfolio and loan by month"></canvas></div>
+      <div class="head"><h2 class="sr">Assets vs liability</h2><div class="toggles"><div class="series" id="assetSeries" role="group" aria-label="Show in this chart"></div></div><button class="edit" type="button" aria-label="Edit Assets vs liability" title="Edit Assets vs liability"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="plot"><canvas id="assets" role="img" aria-label="Portfolio, loan and net worth by month"></canvas></div>
     </section></div>
     <div class="grid-stack-item" gs-id="dips"><section class="grid-stack-item-content">
       <div class="head"><h2>DipFinder</h2><select id="period" aria-label="DipFinder period"><option>1W</option><option>1M</option><option>3M</option><option>6M</option><option>1Y</option></select><button class="edit" type="button" aria-label="Edit your stocks" title="Edit your stocks"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
@@ -658,9 +654,6 @@
       y: { border: { display: false }, grid: { color: c => c.tick.value === 0 ? palette.zero : palette.line }, ticks: { color: palette.faint, maxTicksLimit: 7, callback: format } }
     };
   }
-  function legend() {
-    return { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxHeight: 7, padding: 14, color: palette.faint, sort: (a, b) => a.datasetIndex - b.datasetIndex } };
-  }
   function moneyTip(rows = sixMonthsAhead()) {
     return {
       // The projected line starts at the last logged month, which already shows its real profit.
@@ -728,6 +721,8 @@
   /* ---------- Profit over time ---------- */
 
   const SERIES = [['Charges', 'blue'], ['Dividends', 'green'], ['Profit', 'gold']];
+  const ASSET_SERIES = [['Portfolio', 'green'], ['Loan', 'loan'], ['Net', 'blue']];
+  const assetShown = { Portfolio: true, Loan: true, Net: true };
   const shown = { Charges: true, Dividends: true, Profit: true };
   let byYear = store.get('charts-profit-by') === 'Years';
   // How many logged months the chart reaches back. The projection after them is drawn only when asked for.
@@ -776,12 +771,21 @@
       options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => money(v, 0)), plugins: { legend: { display: false }, tooltip: byYear ? yearTip() : moneyTip(rows) } } });
     applyShown();
   }
-  function toggle(name) {
-    const names = Object.keys(shown), on = names.filter(n => shown[n]);
-    if (on.length === names.length) names.forEach(n => { shown[n] = n === name; });
-    else shown[name] = !shown[name];
-    if (!names.some(n => shown[n])) names.forEach(n => { shown[n] = true; });
-    applyShown();
+  // With every series on, a click shows that one alone; after that each click turns one on or off, and turning off the last brings all back.
+  function flip(state, name) {
+    const names = Object.keys(state), on = names.filter(n => state[n]);
+    if (on.length === names.length) names.forEach(n => { state[n] = n === name; });
+    else state[name] = !state[name];
+    if (!names.some(n => state[n])) names.forEach(n => { state[n] = true; });
+  }
+  function toggle(name) { flip(shown, name); applyShown(); }
+  function pill(parent, name, color, onclick) {
+    const b = add(parent, 'button'), swatch = add(b, 'i');
+    b.type = 'button'; b.dataset.name = name; b.setAttribute('aria-pressed', 'true');
+    swatch.style.background = `color-mix(in srgb, var(--${color}) 35%, transparent)`;
+    swatch.style.borderColor = `var(--${color})`;
+    add(b, 'span', name);
+    b.onclick = onclick;
   }
   function applyShown() {
     charts.profit.data.datasets.forEach((set, i) => charts.profit.setDatasetVisibility(i, shown[seriesOf(set)] && (ahead || !set.label.startsWith('Projected'))));
@@ -789,14 +793,8 @@
     $('series').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', shown[b.dataset.name]));
   }
   function startToggles() {
-    for (const [name, color] of SERIES) {
-      const b = add($('series'), 'button'), swatch = add(b, 'i');
-      b.type = 'button'; b.dataset.name = name; b.setAttribute('aria-pressed', 'true');
-      swatch.style.background = `color-mix(in srgb, var(--${color}) 35%, transparent)`;
-      swatch.style.borderColor = `var(--${color})`;
-      add(b, 'span', name);
-      b.onclick = () => toggle(name);
-    }
+    for (const [name, color] of SERIES) pill($('series'), name, color, () => toggle(name));
+    for (const [name, color] of ASSET_SERIES) pill($('assetSeries'), name, color, () => { flip(assetShown, name); showAssets(); });
     const phone = matchMedia('(max-width: 520px)'), place = () => phone.matches ? $('profit').parentElement.after($('series')) : $('toggles').prepend($('series'));
     phone.addEventListener('change', place);
     place();
@@ -925,11 +923,23 @@
 
   function drawAssets() {
     const logged = drawn().findLastIndex(m => m.loan !== null || m.portfolio !== null) + 1;
-    const lastOnly = c => c.dataIndex === logged - 1 ? 4 : 0, { green, loan } = palette;
+    const lastOnly = c => c.dataIndex === logged - 1 ? 4 : 0, { green, loan, blue } = palette;
+    const months = drawn().slice(0, logged), net = months.map(m => m.portfolio === null || m.loan === null ? null : m.portfolio - m.loan);
     draw('assets', { data: { labels: column('month').slice(0, logged), datasets: [
       line('Portfolio', 'portfolio', green, { data: column('portfolio').slice(0, logged), fill: 'start', backgroundColor: dotted(green), pointBackgroundColor: green, pointRadius: lastOnly }),
-      line('Loan', 'loan', loan, { data: column('loan').slice(0, logged), pointRadius: lastOnly })
-    ] }, options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => '$' + v / 1000 + 'k'), plugins: { legend: legend(), tooltip: moneyTip() } } });
+      line('Loan', 'loan', loan, { data: column('loan').slice(0, logged), pointRadius: lastOnly }),
+      // What the portfolio would be worth with the loan paid off.
+      line('Net', 'net', blue, { data: net, pointRadius: lastOnly })
+    ] }, options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => (v < 0 ? '-$' : '$') + Math.abs(v) / 1000 + 'k'), plugins: { legend: { display: false }, tooltip: moneyTip() } } });
+    showAssets();
+  }
+  function showAssets() {
+    const chart = charts.assets;
+    if (chart) {
+      chart.data.datasets.forEach((set, i) => chart.setDatasetVisibility(i, assetShown[set.label]));
+      chart.update();
+    }
+    $('assetSeries').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', assetShown[b.dataset.name]));
   }
 
   // Zero sits in the middle: a fall reaches left in red, a rise right in green, scaled to the biggest move.
