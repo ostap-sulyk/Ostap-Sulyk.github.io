@@ -129,12 +129,15 @@
   .grid-stack-item > :is(.ui-resizable-e, .ui-resizable-w)::after { width: 6px; height: 34px; background: var(--accent); border: 0; border-radius: 3px; }
 
   /* Profit over time */
-  .toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  /* The series buttons stand in for the title; the real title is for screen readers. */
+  .toggles { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+  [gs-id="profit"] .head { align-items: flex-start; }
   .toggles button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: 13px; }
   .toggles i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid; }
   .toggles button[data-name][aria-pressed="false"] { color: var(--faint); background: none; box-shadow: none; }
   .toggles button[data-name][aria-pressed="false"] i { background: none !important; border-color: var(--faint) !important; }
   .toggles .by { display: flex; gap: 2px; margin-left: auto; }
+  @media (max-width: 420px) { .toggles { gap: 6px; } .toggles button[data-name] { gap: 6px; padding: 0 10px; } }
   .toggles .by button { padding: 0 10px; border-radius: 8px; background: none; box-shadow: none; color: var(--faint); font-weight: 600; }
   .toggles .by button[aria-pressed="true"] { color: var(--text); background: var(--fill); }
 
@@ -181,7 +184,9 @@
   /* Progress to goals */
   .grid-stack-item[gs-id="goals"] > section { container-type: size; }
   /* Badges that don't fit wrap onto a second row, which the fixed height hides. */
-  [gs-id="goals"] .head h2 { flex: 0 1 auto; margin-right: auto; }
+  /* The badges take the title's place and run the full width of the card. */
+  [gs-id="goals"] .head .minis { flex: 1; justify-content: flex-start; }
+  [gs-id="goals"] .head #openMilestones { margin-right: auto; }
   .head .minis { display: flex; flex: 0 1000000 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; height: 28px; min-height: 0; min-width: 28px; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; overflow: hidden; }
   .minis:not([hidden]) + #openMilestones { display: none; }
   .minis span { width: 28px; height: 28px; }
@@ -299,8 +304,7 @@
   </header>
   <div class="grid-stack" id="grid">
     <div class="grid-stack-item" gs-id="profit"><section class="grid-stack-item-content">
-      <div class="head"><h2>Profit over time</h2><button class="edit" type="button" aria-label="Edit Profit over time" title="Edit Profit over time"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
-      <div class="toggles" id="toggles" role="group" aria-label="Show in this chart"></div>
+      <div class="head"><h2 class="sr">Profit over time</h2><div class="toggles" id="toggles" role="group" aria-label="Show in this chart"></div><button class="edit" type="button" aria-label="Edit Profit over time" title="Edit Profit over time"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
       <div class="plot"><canvas id="profit" role="img" aria-label="Charges, dividends and profit by month, with projected months"></canvas></div>
     </section></div>
     <div class="grid-stack-item" gs-id="stats"><section class="grid-stack-item-content">
@@ -320,7 +324,7 @@
       <div class="split"><div class="plot"><canvas id="mix" role="img" aria-label="Share of the portfolio in each ticker"></canvas></div><div class="list" id="mixList"></div></div>
     </section></div>
     <div class="grid-stack-item" gs-id="goals"><section class="grid-stack-item-content">
-      <div class="head"><h2>Progress to goals</h2><button class="minis" id="minis" type="button" hidden></button><button class="more" id="openMilestones" type="button" hidden>Milestones</button><button class="edit" type="button" aria-label="Edit Progress to goals" title="Edit Progress to goals"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="head"><h2 class="sr">Progress to goals</h2><button class="minis" id="minis" type="button" hidden></button><button class="more" id="openMilestones" type="button" hidden>Milestones</button><button class="edit" type="button" aria-label="Edit Progress to goals" title="Edit Progress to goals"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
       <div class="goals" id="goals"></div>
     </section></div>
   </div>
