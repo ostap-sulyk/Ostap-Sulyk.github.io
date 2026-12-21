@@ -140,7 +140,16 @@
   .toggles .by select { margin-right: 6px; }
   .toggles .by .ahead { display: grid; place-items: center; margin-right: 6px; }
   .toggles .by .ahead svg { width: 22px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  @media (max-width: 420px) { .toggles { gap: 6px; } .toggles button[data-name] { gap: 6px; padding: 0 10px; } }
+  /* Phones keep every control on one line: the series buttons show their colour only, and their names stay for screen readers. */
+  @media (max-width: 520px) {
+    .toggles { flex-wrap: nowrap; gap: 4px; }
+    .toggles button[data-name] { padding: 0 9px; }
+    .toggles button[data-name] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .toggles .by select { margin-right: 2px; }
+    .toggles .by .ahead { margin-right: 0; padding: 0 6px; }
+    .toggles .by [data-by] { padding: 0 7px; }
+    .toggles .by select { padding-left: 10px; padding-right: 24px; background-position: right 6px center; }
+  }
   .toggles .by button { padding: 0 10px; border-radius: 8px; background: none; box-shadow: none; color: var(--faint); font-weight: 600; }
   .toggles .by button[aria-pressed="true"] { color: var(--text); background: var(--fill); }
 
