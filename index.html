@@ -145,7 +145,7 @@
   .grid-stack > .grid-stack-item[gs-id="stats"] > section.grid-stack-item-content { padding-block: 12px; container-type: size; }
   /* The title is there for screen readers only. Its bar stays, with no height, because it is what edit mode drags. */
   [gs-id="stats"] .head { min-height: 0; margin: 0; }
-  .stats { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(8, minmax(max-content, 1fr)); gap: 8px; align-content: center; }
+  .stats { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); gap: 8px; align-content: center; }
   .stat { display: flex; align-items: center; gap: 7px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--fill); border-radius: 0 6px 6px 0; font-size: 15px; line-height: 22px; font-weight: 500; letter-spacing: -.01em; white-space: nowrap; cursor: help; -webkit-tap-highlight-color: transparent; }
   .stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .stat svg { flex: none; width: 16px; height: 16px; color: var(--soft); }
@@ -772,69 +772,28 @@
 
   // Each item is { label, value, unit, note for the tooltip, down: true to colour the value, icon, or color and dir for a trend arrow }.
   function keyNumbers() {
-    const none = '–', now = monthNumber(data.thisMonth), loan = owed(), a = data.ahead;
-    const sum = (rows, key) => rows.reduce((n, m) => n + m[key], 0);
+    const none = '–', loan = owed(), a = data.ahead;
     // The month in progress is left out, and so are months before the first dividend: both would drag the averages down.
     let full = data.months.filter(m => m.id < data.thisMonth && m.charges !== null && m.dividends !== null);
     full = full.slice(Math.max(0, full.findIndex(m => m.dividends > 0)));
 
-    const recent = full.slice(-9), average = recent.length && sum(recent, 'profit') / recent.length;
-    const averageTile = recent.length
-      ? { label: 'Average profit', value: money(average, 0), unit: '/mo', down: average < 0, icon: 'average',
-          note: 'Profit per month, averaged over ' + (recent.length === 1 ? 'the last full month.' : `the last ${recent.length} full months.`) }
-      : { label: 'Average profit', value: none, note: 'Needs a full month', icon: 'average' };
-
-    // Each series grows at its compound monthly rate over up to 12 full months, starting from the sheet's figures for this month.
-    // The fit weighs each month by 0.85 per month of age, so the last 4 months count for more than the 8 before them.
-    const recentYear = full.slice(-12), soon = now + 12;
-    const growth = value => {
-      const pts = recentYear.map(m => ({ x: monthNumber(m.id), y: Math.log(value(m)), w: .85 ** (now - 1 - monthNumber(m.id)) })).filter(p => isFinite(p.y));
-      if (pts.length < 2) return null;
-      const weigh = f => pts.reduce((t, p) => t + p.w * f(p), 0), weight = sum(pts, 'w');
-      const mx = weigh(p => p.x) / weight, my = weigh(p => p.y) / weight;
-      return Math.exp(weigh(p => (p.x - mx) * (p.y - my)) / weigh(p => (p.x - mx) ** 2)) - 1;
+    const recent = full.slice(-9), span = recent.length === 1 ? 'the last full month' : `the last ${recent.length} full months`;
+    const averageTile = (name, color, value) => {
+      if (!recent.length) return { label: 'Average ' + name.toLowerCase(), value: none, note: 'Needs a full month', color };
+      const average = recent.reduce((n, m) => n + value(m), 0) / recent.length;
+      return { label: 'Average ' + name.toLowerCase(), value: money(average, 0), unit: '/mo', down: average < 0, color,
+        note: `${name} per month, averaged over ${span}: ${money(average)}.` };
     };
-    // A curve gives a series' monthly amount t months from now. Profit can be zero or negative, which a growth rate can't
-    // describe, so its curve is the dividends curve minus the charges curve.
-    const curve = (start, value) => {
-      const r = growth(value);
-      return r === null || !start ? null : t => start * (1 + r) ** t;
-    };
-    const latest = full.at(-1) || {};
-    const dividends = curve(a.dividends !== null ? a.dividends : latest.dividends, m => m.dividends);
-    const charges = curve(Math.abs(a.charges !== null ? a.charges : latest.charges || 0), m => Math.abs(m.charges));
-    const profit = dividends && charges && (t => dividends(t) - charges(t));
-    const trendTile = (name, color, at) => {
-      if (!at) return { label: name, value: none, note: 'Needs 2 full months', color };
-      const from = at(0), to = at(12), change = to - from, monthly = from > 0 && to > 0 ? (to / from) ** (1 / 12) - 1 : null;
-      const sign = (monthly ?? change) < 0 ? '−' : '+';
-      return { label: name, value: sign + (monthly === null ? money(Math.abs(change), 0) : percent(Math.abs(monthly))), unit: '/mo', color,
-        dir: Math.abs(change) < .5 ? 'flat' : change > 0 ? 'up' : 'down',
-        note: `Expected growth per month: ${money(from, 0)} a month now, ${money(to, 0)} by ${monthName(soon)}. From the trend of the last ${recentYear.length} full months, recent months weighted most.` };
-    };
-    const list = [trendTile('Profit', 'gold', profit), trendTile('Dividends', 'green', dividends), trendTile('Charges', 'blue', charges), averageTile];
-
-    const logged = data.months.filter(m => m.charges !== null || m.dividends !== null);
-    if (logged.length) {
-      const earned = sum(logged, 'dividends'), paid = -sum(logged, 'charges'), span = `${logged[0].month} to ${logged.at(-1).month}`;
-      list.push({ label: 'Dividends earned', value: money(earned, 0), unit: 'in', color: 'green',
-        note: `${money(earned)} of dividends logged in your sheet, ${span}. After ${money(paid)} of interest, ${money(earned - paid)} is left.` });
-      list.push({ label: 'Interest paid', value: money(paid, 0), unit: 'out', color: 'blue',
-        note: `${money(paid)} of margin interest logged in your sheet, ${span}.` + (paid > 0 ? ` Dividends have covered it ${(earned / paid).toFixed(1)}×.` : '') });
-    }
+    const list = [averageTile('Dividends', 'green', m => m.dividends), averageTile('Charges', 'blue', m => -m.charges), averageTile('Profit', 'gold', m => m.dividends + m.charges)];
 
     if (a.charges === null || a.dividends === null || !loan) return list;
     const out = -a.charges * 12, income = a.dividends * 12, room = (income - out) / loan;
     list.push({ label: 'Rate cushion', value: (room * 100).toFixed(2), unit: 'pts', down: room < 0, icon: 'cushion',
       note: `How far the interest rate can rise before dividends stop covering it. You pay ${percent(out / loan, 2)}; dividends cover up to ${percent(income / loan, 2)}.` });
-    list.push({ label: 'Yearly run rate', value: money(Math.round(income) - Math.round(out), 0), unit: '/yr', down: income < out, icon: 'year',
-      note: `Profit over a year at this month's pace: ${money(income, 0)} of dividends in, ${money(out, 0)} of charges out.` });
     return list;
   }
   const STAT_ICONS = {
-    average: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>',
-    cushion: '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',
-    year: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'
+    cushion: '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>'
   };
   const ARROWS = { up: '▲', down: '▼', flat: '▶' };
   function showStats() {
