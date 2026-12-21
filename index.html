@@ -132,19 +132,19 @@
   /* The series buttons stand in for the title; the real title is for screen readers. */
   .toggles { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
   [gs-id="profit"] .head { align-items: flex-start; }
-  .toggles button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: 13px; }
-  .toggles i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid; }
-  .toggles button[data-name][aria-pressed="false"] { color: var(--faint); background: none; box-shadow: none; }
-  .toggles button[data-name][aria-pressed="false"] i { background: none !important; border-color: var(--faint) !important; }
+  .toggles button, .series button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-size: 13px; }
+  .series { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .series i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid; }
+  .series button[aria-pressed="false"] { color: var(--faint); background: none; box-shadow: none; }
+  .series button[aria-pressed="false"] i { background: none !important; border-color: var(--faint) !important; }
   .toggles .by { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .toggles .by select { margin-right: 6px; }
   .toggles .by .ahead { display: grid; place-items: center; margin-right: 6px; }
   .toggles .by .ahead svg { width: 22px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  /* Phones keep every control on one line: the series buttons show their colour only, and their names stay for screen readers. */
+  /* On phones the series buttons sit under the chart (moved there by script), so the controls above fit one line. */
+  .plot + .series { justify-content: center; margin-top: 10px; }
   @media (max-width: 520px) {
-    .toggles { flex-wrap: nowrap; gap: 4px; }
-    .toggles button[data-name] { padding: 0 9px; }
-    .toggles button[data-name] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .toggles { flex-wrap: nowrap; }
     .toggles .by select { margin-right: 2px; }
     .toggles .by .ahead { margin-right: 0; padding: 0 6px; }
     .toggles .by [data-by] { padding: 0 7px; }
@@ -317,7 +317,7 @@
   </header>
   <div class="grid-stack" id="grid">
     <div class="grid-stack-item" gs-id="profit"><section class="grid-stack-item-content">
-      <div class="head"><h2 class="sr">Profit over time</h2><div class="toggles" id="toggles" role="group" aria-label="Show in this chart"></div><button class="edit" type="button" aria-label="Edit Profit over time" title="Edit Profit over time"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
+      <div class="head"><h2 class="sr">Profit over time</h2><div class="toggles" id="toggles"><div class="series" id="series" role="group" aria-label="Show in this chart"></div></div><button class="edit" type="button" aria-label="Edit Profit over time" title="Edit Profit over time"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
       <div class="plot"><canvas id="profit" role="img" aria-label="Charges, dividends and profit by month, with projected months"></canvas></div>
     </section></div>
     <div class="grid-stack-item" gs-id="stats"><section class="grid-stack-item-content">
@@ -765,17 +765,20 @@
   function applyShown() {
     charts.profit.data.datasets.forEach((set, i) => charts.profit.setDatasetVisibility(i, shown[seriesOf(set)] && (ahead || !set.label.startsWith('Projected'))));
     charts.profit.update();
-    $('toggles').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', shown[b.dataset.name]));
+    $('series').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', shown[b.dataset.name]));
   }
   function startToggles() {
     for (const [name, color] of SERIES) {
-      const b = add($('toggles'), 'button'), swatch = add(b, 'i');
+      const b = add($('series'), 'button'), swatch = add(b, 'i');
       b.type = 'button'; b.dataset.name = name; b.setAttribute('aria-pressed', 'true');
       swatch.style.background = `color-mix(in srgb, var(--${color}) 35%, transparent)`;
       swatch.style.borderColor = `var(--${color})`;
       add(b, 'span', name);
       b.onclick = () => toggle(name);
     }
+    const phone = matchMedia('(max-width: 520px)'), place = () => phone.matches ? $('profit').parentElement.after($('series')) : $('toggles').prepend($('series'));
+    phone.addEventListener('change', place);
+    place();
     const group = add($('toggles'), 'div', undefined, 'by');
     const range = add(group, 'select');
     range.setAttribute('aria-label', 'Months shown');
@@ -1751,7 +1754,7 @@
       if (!edit) continue;
       item.querySelector('.edit').onclick = () => { if (data) edit(); };
       item.querySelector('section').addEventListener('click', event => {
-        if (!data || arranging() || event.target.closest('.head, .toggles')) return;
+        if (!data || arranging() || event.target.closest('.head, .series')) return;
         const hit = edit === editMonth && event.target === $(id) && charts[id].getElementsAtEventForMode(event, 'index', { intersect: false }, true)[0];
         const rows = id !== 'profit' ? drawn() : byYear ? [] : profitRows();
         edit(hit && rows[hit.index] ? rows[hit.index].id : undefined);
