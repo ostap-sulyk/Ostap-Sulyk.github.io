@@ -722,7 +722,8 @@
 
   const SERIES = [['Charges', 'blue'], ['Dividends', 'green'], ['Profit', 'gold']];
   const ASSET_SERIES = [['Portfolio', 'green'], ['Loan', 'loan'], ['Net', 'blue']];
-  const assetShown = { Portfolio: true, Loan: true, Net: true };
+  // The assets chart shows either portfolio and loan together, or net alone.
+  let netView = store.get('charts-assets-net') === true;
   const shown = { Charges: true, Dividends: true, Profit: true };
   let byYear = store.get('charts-profit-by') === 'Years';
   // How many logged months the chart reaches back. The projection after them is drawn only when asked for.
@@ -794,7 +795,7 @@
   }
   function startToggles() {
     for (const [name, color] of SERIES) pill($('series'), name, color, () => toggle(name));
-    for (const [name, color] of ASSET_SERIES) pill($('assetSeries'), name, color, () => { flip(assetShown, name); showAssets(); });
+    for (const [name, color] of ASSET_SERIES) pill($('assetSeries'), name, color, () => { netView = name === 'Net'; store.set('charts-assets-net', netView); showAssets(); });
     const phone = matchMedia('(max-width: 520px)'), place = () => phone.matches ? $('profit').parentElement.after($('series')) : $('toggles').prepend($('series'));
     phone.addEventListener('change', place);
     place();
@@ -936,10 +937,10 @@
   function showAssets() {
     const chart = charts.assets;
     if (chart) {
-      chart.data.datasets.forEach((set, i) => chart.setDatasetVisibility(i, assetShown[set.label]));
+      chart.data.datasets.forEach((set, i) => chart.setDatasetVisibility(i, (set.label === 'Net') === netView));
       chart.update();
     }
-    $('assetSeries').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', assetShown[b.dataset.name]));
+    $('assetSeries').querySelectorAll('[data-name]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.name === 'Net') === netView));
   }
 
   // Zero sits in the middle: a fall reaches left in red, a rise right in green, scaled to the biggest move.
