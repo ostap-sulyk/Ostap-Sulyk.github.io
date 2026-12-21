@@ -931,7 +931,7 @@
       line('Portfolio', 'portfolio', green, { data: column('portfolio').slice(0, logged), fill: 'start', backgroundColor: dotted(green), pointBackgroundColor: green, pointRadius: lastOnly }),
       line('Loan', 'loan', loan, { data: column('loan').slice(0, logged), pointRadius: lastOnly }),
       // What the portfolio would be worth with the loan paid off.
-      line('Net', 'net', blue, { data: net, pointRadius: lastOnly })
+      line('Net', 'net', blue, { data: net, fill: 'origin', backgroundColor: dotted(blue), pointBackgroundColor: blue, pointRadius: lastOnly })
     ] }, options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => (v < 0 ? '-$' : '$') + Math.abs(v) / 1000 + 'k'), plugins: { legend: { display: false }, tooltip: moneyTip() } } });
     showAssets();
   }
