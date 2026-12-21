@@ -211,6 +211,20 @@
   .goal strong:first-child { grid-area: name; }
   .goal strong.num { grid-area: share; }
   .goal small { grid-area: amount; }
+  /* DipFinder */
+  .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: center; gap: clamp(8px, 4cqh, 18px); }
+  .grid-stack-item[gs-id="dips"] > section { container-type: size; }
+  .dip { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 3.8em; align-items: center; gap: 12px; }
+  .dip strong { font-weight: 600; }
+  .dips .faint { color: var(--faint); }
+  .dip .num { text-align: right; }
+  .dip.fell .num { color: var(--bad); }
+  .dip.rose .num { color: var(--good); }
+  .track { position: relative; height: 8px; border-radius: 4px; background: var(--fill); }
+  .track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--faint); opacity: .6; }
+  .track i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; }
+  .fell .track i { right: 50%; background: var(--down); }
+  .rose .track i { left: 50%; background: var(--up); }
   .bar { grid-area: bar; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
   .bar i { display: block; height: 100%; min-width: 8px; border-radius: 4px; background: var(--green); }
   @container (max-height: 250px) { .goal { row-gap: 3px; } .bar { height: 6px; } }
@@ -330,7 +344,7 @@
     </section></div>
     <div class="grid-stack-item" gs-id="dips"><section class="grid-stack-item-content">
       <div class="head"><h2>DipFinder</h2><select id="period" aria-label="DipFinder period"><option>1W</option><option>1M</option><option>3M</option><option>6M</option><option>1Y</option></select><button class="edit" type="button" aria-label="Edit your stocks" title="Edit your stocks"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
-      <div class="plot"><canvas id="dips" role="img" aria-label="Price change of each ticker over the chosen period"></canvas></div>
+      <div class="dips" id="dips" role="list" aria-label="Price change of each ticker over the chosen period"></div>
     </section></div>
     <div class="grid-stack-item" gs-id="mix"><section class="grid-stack-item-content">
       <div class="head"><h2>Portfolio</h2><span id="toBuy" class="num" hidden></span><button class="more" id="openPlanner" type="button">Plan a buy</button><button class="edit" type="button" aria-label="Edit Portfolio" title="Edit Portfolio"><svg aria-hidden="true"><use href="#pencil"/></svg></button></div>
@@ -433,7 +447,7 @@
   // Each item is [id, x, y, width, height] in grid cells.
   const LAYOUTS = {
     wide: { columns: 12, minW: 3, items: [['profit', 0, 0, 12, 12], ['stats', 0, 12, 12, 2], ['assets', 0, 14, 6, 10], ['dips', 6, 14, 6, 10], ['mix', 0, 24, 6, 10], ['goals', 6, 24, 6, 10]] },
-    phone: { columns: 1, minW: 1, items: [['profit', 0, 0, 1, 12], ['stats', 0, 12, 1, 3], ['assets', 0, 15, 1, 10], ['dips', 0, 25, 1, 10], ['mix', 0, 35, 1, 10], ['goals', 0, 45, 1, 8]] }
+    phone: { columns: 1, minW: 1, items: [['profit', 0, 0, 1, 12], ['stats', 0, 12, 1, 3], ['assets', 0, 15, 1, 10], ['dips', 0, 25, 1, 6], ['mix', 0, 31, 1, 10], ['goals', 0, 41, 1, 8]] }
   };
   const phone = matchMedia('(max-width: 760px)');
   let grid;
@@ -476,7 +490,7 @@
     grid.setAnimation(false); // Otherwise the charts fly in on every visit.
     $('grid').style.setProperty('--cols', layout.columns);
     grid.column(layout.columns, 'none');
-    grid.engine.nodes.forEach(n => grid.update(n.el, { minH: { goals: 4, stats: 2 }[n.id] || 8, minW: layout.minW }));
+    grid.engine.nodes.forEach(n => grid.update(n.el, { minH: { goals: 4, dips: 4, stats: 2 }[n.id] || 8, minW: layout.minW }));
     grid.load(items, false);
   }
   const placeSaved = () => place(savedLayout() || standardLayout());
@@ -680,14 +694,6 @@
       });
       ctx.restore();
     });
-  } };
-  const dipLabels = { id: 'dipLabels', afterDatasetsDraw(chart) {
-    const ctx = chart.ctx, values = chart.data.datasets[0].data;
-    textStyle(ctx, '600 13px Inter, system-ui, sans-serif');
-    chart.getDatasetMeta(0).data.forEach((bar, i) => {
-      if (values[i] !== null) ctx.fillText(percent(values[i]), bar.x, values[i] < 0 ? bar.y + 17 : bar.y - 7);
-    });
-    ctx.restore();
   } };
   const yearLabels = { id: 'yearLabels', afterDatasetsDraw(chart) {
     const rows = profitRows(), at = chart.data.datasets.findIndex(s => s.label === (ahead ? 'Projected profit' : 'Profit'));
@@ -907,15 +913,20 @@
     ] }, options: { interaction: { mode: 'index', intersect: false }, scales: axes(v => '$' + v / 1000 + 'k'), plugins: { legend: legend(), tooltip: moneyTip() } } });
   }
 
+  // Zero sits in the middle: a fall reaches left in red, a rise right in green, scaled to the biggest move.
   function drawDips() {
-    const key = $('period').value;
-    const rows = data.dips.filter(d => d[key] !== null).sort((a, b) => a[key] - b[key]), values = rows.map(d => d[key]);
-    const scales = axes(v => percent(v, 0));
-    scales.y.grace = '18%';
-    draw('dips', { type: 'bar', plugins: [dipLabels],
-      data: { labels: rows.map(d => d.ticker), datasets: [{ label: key, data: values, maxBarThickness: 64, borderRadius: 6, borderSkipped: false,
-        backgroundColor: values.map(v => v < 0 ? palette.down : palette.up) }] },
-      options: { scales, layout: { padding: { top: 4 } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: t => ` ${key}: ${percent(t.raw)}` } } } } });
+    const key = $('period').value, list = clear($('dips'));
+    const rows = data.dips.filter(d => d[key] !== null).sort((a, b) => a[key] - b[key]);
+    const most = Math.max(...rows.map(d => Math.abs(d[key])), 1e-9);
+    for (const d of rows) {
+      const v = d[key], row = add(list, 'div', undefined, 'dip' + (v < 0 ? ' fell' : ' rose'));
+      row.setAttribute('role', 'listitem');
+      add(row, 'strong', d.ticker);
+      const bar = add(add(row, 'span', undefined, 'track'), 'i');
+      bar.style.width = Math.abs(v) / most * 50 + '%';
+      add(row, 'strong', (v > 0 ? '+' : '') + percent(v), 'num');
+    }
+    if (!rows.length) add(list, 'p', 'No price history yet for ' + key + '.', 'faint');
   }
 
   function drawMix() {
