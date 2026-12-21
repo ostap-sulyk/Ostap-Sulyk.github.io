@@ -218,7 +218,13 @@
   @media (max-width: 760px) { .ready:not(.arranging) [gs-id="assets"] .head { top: 12px; right: 14px; } }
 
   /* DipFinder */
-  .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: center; gap: clamp(8px, 4cqh, 18px); }
+  .dips { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: safe center; gap: clamp(4px, 4cqh, 18px); }
+  /* A short card keeps every row in view: less room under the title, tighter rows. */
+  @container (max-height: 240px) {
+    [gs-id="dips"] .head { margin-bottom: 4px; }
+    .dips { gap: 2px; }
+    .dip { line-height: 20px; font-size: 14px; }
+  }
   .grid-stack-item[gs-id="dips"] > section { container-type: size; }
   .dip { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 3.8em; align-items: center; gap: 12px; }
   .dip strong { font-weight: 600; }
