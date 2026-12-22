@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ZLka+JELASWMBZ/vsIaRIUwQykC0JGEdEusx8NrN8Kw=' 'sha256-hUaYQAqOPm2HUTo8RXF0DHjVdaRudDMVJl/8lRG/uYw=' 'sha256-hZNnoSa/PDaUWi5Dk8ezEXNH1yopL7iYIF2Vj4xSYpw=' https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com https://content.googleapis.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ZLka+JELASWMBZ/vsIaRIUwQykC0JGEdEusx8NrN8Kw=' 'sha256-aFPNeaz/hni+SK7gRTOBLjhzOSIMqEr84AyZ8p2rPEo=' 'sha256-hZNnoSa/PDaUWi5Dk8ezEXNH1yopL7iYIF2Vj4xSYpw=' https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com https://content.googleapis.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Charts</title>
 <script>
@@ -40,7 +40,42 @@
 <meta name="apple-mobile-web-app-title" content="Charts">
 <meta name="theme-color" content="#f2f2f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
-<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));</script>
+<meta name="charts-build" content="c977d2c64208">
+<style>
+  #update { position: fixed; inset: auto; margin: 0; border: 0; z-index: 30000; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--tip); color: #fff; font-size: 14px; white-space: nowrap; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  #update button { min-height: 32px; padding: 0 14px; }
+</style>
+<script>
+(() => {
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+  const mine = document.querySelector('meta[name="charts-build"]').content;
+  let offered = false, asked = 0;
+  async function check() {
+    if (offered || document.hidden || Date.now() - asked < 60000) return;
+    asked = Date.now();
+    try {
+      const live = (await (await fetch('./', { cache: 'no-store' })).text()).match(/<meta name="charts-build" content="([^"]+)"/);
+      if (live && live[1] !== mine) offer();
+    } catch {}
+  }
+  function offer() {
+    offered = true;
+    // Nothing to lose on the sign-in screen. An open editor keeps the prompt behind it until it closes.
+    if (document.querySelector('#setup[open]')) return location.reload();
+    const bar = document.createElement('div'), reload = document.createElement('button');
+    // As a popover it is drawn above any open dialog.
+    bar.id = 'update'; bar.setAttribute('role', 'status'); bar.popover = 'manual';
+    reload.type = 'button'; reload.textContent = 'Reload'; reload.onclick = () => location.reload();
+    bar.append('A new version is ready', reload);
+    document.body.append(bar);
+    if (bar.showPopover) bar.showPopover();
+  }
+  document.addEventListener('visibilitychange', check);
+  addEventListener('pageshow', check);
+  addEventListener('focus', check);
+  setInterval(check, 15 * 60000);
+})();
+</script>
 </head>
 <body>
 <div id="root"></div>
