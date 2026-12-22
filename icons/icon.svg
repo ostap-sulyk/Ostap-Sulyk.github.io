@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1c1c1c"/>
+  <g transform="translate(256 256) scale(.9) translate(-256 -256)">
+    <g transform="rotate(-90 256 256)">
+    <circle cx="256" cy="256" r="198" fill="none" stroke="#7BA3CE" stroke-width="14" stroke-linecap="round" opacity="0.55" stroke-dasharray="341.2 1244.1" stroke-dashoffset="-65.8"/>
+    <circle cx="256" cy="256" r="198" fill="none" stroke="#6DC382" stroke-width="14" stroke-linecap="round" opacity="0.55" stroke-dasharray="303.9 1244.1" stroke-dashoffset="-439.0"/>
+    <circle cx="256" cy="256" r="198" fill="none" stroke="#BB954E" stroke-width="14" stroke-linecap="round" opacity="0.55" stroke-dasharray="254.1 1244.1" stroke-dashoffset="-774.9"/>
+    <circle cx="256" cy="256" r="198" fill="none" stroke="#9888BF" stroke-width="14" stroke-linecap="round" opacity="0.55" stroke-dasharray="216.8 1244.1" stroke-dashoffset="-1061.0"/>
+    </g>
+    <path d="M273.0 94.9 A162 162 0 0 1 414.5 289.6 L360.7 272.2 A106 106 0 0 0 272.9 151.4Z" fill="#7BA3CE" stroke="#7BA3CE" stroke-width="20" stroke-linejoin="round"/>
+    <path d="M404.0 321.9 A162 162 0 0 1 202.8 409.0 L226.8 357.9 A106 106 0 0 0 350.3 304.4Z" fill="#6DC382" stroke="#6DC382" stroke-width="20" stroke-linejoin="round"/>
+    <path d="M172.0 394.6 A162 162 0 0 1 97.5 222.4 L151.3 239.8 A106 106 0 0 0 196.1 343.5Z" fill="#BB954E" stroke="#BB954E" stroke-width="20" stroke-linejoin="round"/>
+    <path d="M108.0 190.1 A162 162 0 0 1 239.0 94.9 L239.1 151.4 A106 106 0 0 0 161.7 207.6Z" fill="#9888BF" stroke="#9888BF" stroke-width="20" stroke-linejoin="round"/>
+  </g>
+</svg>
