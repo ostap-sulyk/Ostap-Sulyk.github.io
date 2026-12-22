@@ -355,7 +355,8 @@
       });
 
     const inputs = Object.fromEntries(block_(t, t.first, COL.input, 8, 2).map(([name, value]) => [name, num_(value)]));
-    const ahead = { charges: inputs['charges/month'], dividends: inputs['dividends/month'], yield: inputs['yield on reinvested'] };
+    const ahead = { charges: inputs['charges/month'], dividends: inputs['dividends/month'], yield: inputs['yield on reinvested'],
+    targetYield: num_(cell_(t, t.first, 19)) }; // "avg yield at target", what new money earns once bought toward the targets
 
     const funds = block_(t, t.first, COL.ticker, ROOM, 6)
       .filter(isTicker_)
