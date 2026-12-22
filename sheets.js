@@ -358,9 +358,9 @@
     const ahead = { charges: inputs['charges/month'], dividends: inputs['dividends/month'], yield: inputs['yield on reinvested'],
     targetYield: num_(cell_(t, t.first, 19)) }; // "avg yield at target", what new money earns once bought toward the targets
 
-    const funds = block_(t, t.first, COL.ticker, ROOM, 6)
+    const funds = block_(t, t.first, COL.ticker, ROOM, 8)
       .filter(isTicker_)
-      .map(([ticker, price, units, total, , target]) => ({ ticker, price: num_(price), units: num_(units), total: num_(total), target: num_(target) }));
+      .map(([ticker, price, units, total, , target, , payout]) => ({ ticker, price: num_(price), units: num_(units), total: num_(total), target: num_(target), payout: num_(payout) }));
 
     const held = new Set(funds.map(f => f.ticker));
     const dips = t.dips
