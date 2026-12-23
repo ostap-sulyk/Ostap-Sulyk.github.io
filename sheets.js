@@ -12,8 +12,10 @@
 
   // The same layout Code.gs reads. Keep the two in step.
   const ROOM = 5;
-  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, goal: 20, goalTarget: 21, goalNow: 22, input: 29 };
-  const MONTH_FIELDS = ['loan', 'portfolio', 'rate', 'charges', 'dividends'];
+  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32 };
+  const MONTH_FIELDS = ['loan', 'portfolio', 'rate', 'charges', 'dividends', 'available'];
+  // Margin health came later than the rest of the sheet, so its headings are added the first time something is saved.
+  const AVAILABLE = 'margin available', LIMIT = 'margin limit', CHECKED = 'margin checked';
   const PERIODS = ['1W', '1M', '3M', '6M', '1Y'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -253,10 +255,10 @@
 
   async function info() {
     if (!meta) {
-      const r = await api(at(), { query: { fields: 'properties(title,timeZone),sheets.properties(sheetId,title)' } });
+      const r = await api(at(), { query: { fields: 'properties(title,timeZone),sheets.properties(sheetId,title,gridProperties.columnCount)' } });
       const main = r.sheets.find(s => s.properties.title === 'Sheet1');
       if (!main) throw new Error('That sheet has no tab named Sheet1. Pick a sheet made on this site.');
-      meta = { zone: r.properties.timeZone, sheetId: main.properties.sheetId };
+      meta = { zone: r.properties.timeZone, sheetId: main.properties.sheetId, columns: main.properties.gridProperties?.columnCount || 0 };
       if (sheet.name !== r.properties.title) { sheet.name = r.properties.title; store.set('charts-sheet', sheet); nameButton(); }
     }
     return meta;
@@ -272,7 +274,7 @@
       api(at() + '/values:batchGet', { query: { ranges: 'Sheet1', valueRenderOption: 'FORMULA' } })
     ]);
     const main = values.valueRanges[0].values || [], forms = formulas.valueRanges[0].values || [];
-    const width = Math.max(COL.input + 1, ...main.map(r => r.length), ...forms.map(r => r.length));
+    const width = Math.max(COL.available, ...main.map(r => r.length), ...forms.map(r => r.length));
     const t = { ...m, values: pad(main, width), formulas: pad(forms, width), dips: pad(values.valueRanges[1].values, 6) };
     const head = t.values.findIndex(r => r[0] === 'Date') + 1;
     if (!head) throw new Error('There is no "Date" heading in column A of Sheet1.');
@@ -291,10 +293,11 @@
   const isDate = v => typeof v === 'number';
   function dayOf(serial) { return new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86400000)); }
   function monthId_(serial) { const d = dayOf(serial); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
-  function nowId(zone) {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit' }).formatToParts(new Date());
-    return parts.find(p => p.type === 'year').value + '-' + parts.find(p => p.type === 'month').value;
+  function today(zone) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    return ['year', 'month', 'day'].map(type => parts.find(p => p.type === type).value).join('-');
   }
+  const nowId = zone => today(zone).slice(0, 7);
   function isTicker_(r) { return typeof r[0] === 'string' && r[0] !== '' && !r[0].startsWith('#'); }
   function newestLoan_(rows) { return rows.reduce((found, r) => num_(r[1]) === null ? found : r[1], null); }
   function goalRow_(t, name) {
@@ -343,20 +346,24 @@
   async function getCharts() {
     const t = await tables_(), height = t.lastRow - t.head;
 
-    const months = block_(t, t.first, COL.date, height, 7)
+    const margin = hasMargin_(t);
+    const months = block_(t, t.first, COL.date, height, COL.available)
       .filter(r => isDate(r[0]))
-      .map(([date, loan, portfolio, rate, charges, dividends, profit]) => {
+      .map(([date, loan, portfolio, rate, charges, dividends, profit, ...rest]) => {
         const d = dayOf(date);
         return {
           id: monthId_(date), month: MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(),
           loan: num_(loan), portfolio: num_(portfolio), rate: num_(rate), charges: num_(charges), dividends: num_(dividends),
-          profit: charges === '' && dividends === '' ? null : profit === '' ? (num_(charges) || 0) + (num_(dividends) || 0) : num_(profit)
+          profit: charges === '' && dividends === '' ? null : profit === '' ? (num_(charges) || 0) + (num_(dividends) || 0) : num_(profit),
+          available: margin ? num_(rest[COL.available - 8]) : null
         };
       });
 
     const inputs = Object.fromEntries(block_(t, t.first, COL.input, 8, 2).map(([name, value]) => [name, num_(value)]));
     const ahead = { charges: inputs['charges/month'], dividends: inputs['dividends/month'], yield: inputs['yield on reinvested'],
     targetYield: num_(cell_(t, t.first, 19)) }; // "avg yield at target", what new money earns once bought toward the targets
+
+    const checked = setting_(t, CHECKED);
 
     const funds = block_(t, t.first, COL.ticker, ROOM, 8)
       .filter(isTicker_)
@@ -377,12 +384,25 @@
       .sort((a, b) => a.from - b.from);
 
     return JSON.stringify({
-      months, ahead, funds, dips, goals, tiers, thisMonth: nowId(t.zone), room: ROOM, period: String(cell_(t, t.head - 1, COL.goal))
+      months, ahead, funds, dips, goals, tiers, thisMonth: nowId(t.zone), room: ROOM, period: String(cell_(t, t.head - 1, COL.goal)),
+      marginLimit: num_(setting_(t, LIMIT)), marginChecked: isDate(checked) ? dayOf(checked).toISOString().slice(0, 10) : checked || null
     });
   }
 
   async function saveMonth(id, changes) {
     const t = await tables_();
+    await commit(await monthCells_(t, id, changes));
+    return getCharts();
+  }
+
+  async function saveMargin(id, { limit, ...month }) {
+    const t = await tables_();
+    const cells = limit === undefined ? [] : settingCells_(t, LIMIT, limit === null ? null : target_(limit));
+    await commit([...await monthCells_(t, id, month), ...writable(t, cells)]);
+    return getCharts();
+  }
+
+  async function monthCells_(t, id, changes) {
     const rows = block_(t, t.first, COL.date, t.lastRow - t.head, COL.dividends);
     const i = rows.findIndex(r => isDate(r[0]) && monthId_(r[0]) === id);
     if (i < 0) throw new Error('That month is no longer in the sheet. Press Refresh and try again.');
@@ -395,14 +415,47 @@
       return [row, COL[key], key === 'charges' && value ? -value : value]; // The sheet keeps charges negative.
     }));
 
+    if ('available' in changes) {
+      if (!hasMargin_(t)) cells.push(...writable(t, [marginHeading_(t)]));
+      // Only this month's figure says how fresh the card is.
+      if (changes.available !== null && id === nowId(t.zone)) cells.push(...writable(t, settingCells_(t, CHECKED, today(t.zone))));
+      if (t.columns && t.columns < COL.available) {
+        await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ appendDimension: { sheetId: t.sheetId, dimension: 'COLUMNS', length: COL.available - t.columns } }] } });
+        meta = null;
+      }
+    }
+
     const earned = saved[COL.charges - 1] !== '' || saved[COL.dividends - 1] !== '';
     if (earned && !formula_(t, row, COL.profit) && cell_(t, row, COL.profit) === '') cells.push({ row, column: COL.profit, formula: `=SUM(F${row},E${row})` });
     if (!earned && ('charges' in changes || 'dividends' in changes)) cells.push({ row, column: COL.profit, value: null });
 
     const before = newestLoan_(rows), after = newestLoan_(rows.map((r, j) => j === i ? saved : r)), goal = goalRow_(t, 'Loan');
     if (after !== null && after !== before && goal && !formula_(t, goal, COL.goalNow)) cells.push({ row: goal, column: COL.goalNow, value: after });
-    await commit(cells);
-    return getCharts();
+    return cells;
+  }
+
+  function hasMargin_(t) { return String(cell_(t, t.head, COL.available)).trim().toLowerCase() === AVAILABLE; }
+  function marginHeading_(t) {
+    if (t.values.some(r => (r[COL.available - 1] ?? '') !== '')) throw new Error('Column AF of Sheet1 has something in it, so nothing was saved. Margin available goes there.');
+    return [t.head, COL.available, 'Margin available'];
+  }
+  /** Settings sit under the projection inputs: a name and, beside it, its value. */
+  function settingRow_(t, name) {
+    const i = block_(t, t.first, COL.input, t.lastRow - t.head, 1).findIndex(r => r[0] === name);
+    return i < 0 ? 0 : t.first + i;
+  }
+  function setting_(t, name) {
+    const row = settingRow_(t, name);
+    return row ? cell_(t, row, COL.input + 1) : '';
+  }
+  function settingCells_(t, name, value) {
+    let row = settingRow_(t, name);
+    if (row) return [[row, COL.input + 1, value]];
+    const free = block_(t, t.first + 8, COL.input, t.lastRow - t.head - 8, 2).findIndex(r => r.join('') === '');
+    if (free < 0) throw new Error('There is no empty row under the projection inputs of Sheet1, so nothing was saved.');
+    row = t.first + 8 + free;
+    t.values[row - 1][COL.input - 1] = name; // Taken, for the next setting saved with this one.
+    return [[row, COL.input, name], [row, COL.input + 1, value]];
   }
 
   async function saveFunds(changes, added) {
@@ -605,7 +658,7 @@
 
   /* ---------- The google.script.run the page already uses ---------- */
 
-  const offered = { getCharts, saveMonth, saveFunds, saveGoals };
+  const offered = { getCharts, saveMonth, saveMargin, saveFunds, saveGoals };
   function runner(ok = () => {}, bad = e => console.error(e)) {
     const r = {
       withSuccessHandler: f => runner(f, bad),
