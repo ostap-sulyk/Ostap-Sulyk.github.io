@@ -12,10 +12,10 @@
 
   // The same layout Code.gs reads. Keep the two in step.
   const ROOM = 5;
-  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32 };
+  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32, lived: 33 };
   const MONTH_FIELDS = ['loan', 'portfolio', 'rate', 'charges', 'dividends', 'available'];
   // Margin health came later than the rest of the sheet, so its headings are added the first time something is saved.
-  const AVAILABLE = 'margin available', LIMIT = 'margin limit', CHECKED = 'margin checked';
+  const AVAILABLE = 'margin available', LIVED = 'margin target', LIMIT = 'margin limit', CHECKED = 'margin checked';
   const PERIODS = ['1W', '1M', '3M', '6M', '1Y'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -274,7 +274,7 @@
       api(at() + '/values:batchGet', { query: { ranges: 'Sheet1', valueRenderOption: 'FORMULA' } })
     ]);
     const main = values.valueRanges[0].values || [], forms = formulas.valueRanges[0].values || [];
-    const width = Math.max(COL.available, ...main.map(r => r.length), ...forms.map(r => r.length));
+    const width = Math.max(COL.lived, ...main.map(r => r.length), ...forms.map(r => r.length));
     const t = { ...m, values: pad(main, width), formulas: pad(forms, width), dips: pad(values.valueRanges[1].values, 6) };
     const head = t.values.findIndex(r => r[0] === 'Date') + 1;
     if (!head) throw new Error('There is no "Date" heading in column A of Sheet1.');
@@ -346,8 +346,8 @@
   async function getCharts() {
     const t = await tables_(), height = t.lastRow - t.head;
 
-    const margin = hasMargin_(t);
-    const months = block_(t, t.first, COL.date, height, COL.available)
+    const margin = hasMargin_(t), lived = hasTargets_(t);
+    const months = block_(t, t.first, COL.date, height, COL.lived)
       .filter(r => isDate(r[0]))
       .map(([date, loan, portfolio, rate, charges, dividends, profit, ...rest]) => {
         const d = dayOf(date);
@@ -355,7 +355,7 @@
           id: monthId_(date), month: MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(),
           loan: num_(loan), portfolio: num_(portfolio), rate: num_(rate), charges: num_(charges), dividends: num_(dividends),
           profit: charges === '' && dividends === '' ? null : profit === '' ? (num_(charges) || 0) + (num_(dividends) || 0) : num_(profit),
-          available: margin ? num_(rest[COL.available - 8]) : null
+          available: margin ? num_(rest[COL.available - 8]) : null, target: lived ? num_(rest[COL.lived - 8]) : null
         };
       });
 
@@ -391,18 +391,28 @@
 
   async function saveMonth(id, changes) {
     const t = await tables_();
-    await commit(await monthCells_(t, id, changes));
+    await commitWide_(t, await monthCells_(t, id, changes));
     return getCharts();
   }
 
   async function saveMargin(id, { limit, ...month }) {
     const t = await tables_();
-    const cells = limit === undefined ? [] : settingCells_(t, LIMIT, limit === null ? null : target_(limit));
-    await commit([...await monthCells_(t, id, month), ...writable(t, cells)]);
+    const cells = limit === undefined ? [] : [...targetCells_(t, limit === null ? null : target_(limit)), ...settingCells_(t, LIMIT, limit)];
+    await commitWide_(t, await monthCells_(t, id, month, cells));
     return getCharts();
   }
 
-  async function monthCells_(t, id, changes) {
+  /** Commits after adding the margin columns, which an older sheet may be too narrow for. */
+  async function commitWide_(t, cells) {
+    const width = Math.max(0, ...cells.map(c => c.column));
+    if (t.columns && t.columns < width) {
+      await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ appendDimension: { sheetId: t.sheetId, dimension: 'COLUMNS', length: width - t.columns } }] } });
+      meta = null;
+    }
+    await commit(cells);
+  }
+
+  async function monthCells_(t, id, changes, more = []) {
     const rows = block_(t, t.first, COL.date, t.lastRow - t.head, COL.dividends);
     const i = rows.findIndex(r => isDate(r[0]) && monthId_(r[0]) === id);
     if (i < 0) throw new Error('That month is no longer in the sheet. Press Refresh and try again.');
@@ -416,14 +426,14 @@
     }));
 
     if ('available' in changes) {
-      if (!hasMargin_(t)) cells.push(...writable(t, [marginHeading_(t)]));
+      if (!hasMargin_(t)) cells.push(...writable(t, [heading_(t, COL.available, 'Margin available')]));
       // Only this month's figure says how fresh the card is.
-      if (changes.available !== null && id === nowId(t.zone)) cells.push(...writable(t, settingCells_(t, CHECKED, today(t.zone))));
-      if (t.columns && t.columns < COL.available) {
-        await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ appendDimension: { sheetId: t.sheetId, dimension: 'COLUMNS', length: COL.available - t.columns } }] } });
-        meta = null;
+      if (changes.available !== null && id === nowId(t.zone)) {
+        cells.push(...writable(t, settingCells_(t, CHECKED, today(t.zone))));
+        if (!more.length) cells.push(...writable(t, targetCells_(t)));
       }
     }
+    cells.push(...writable(t, more));
 
     const earned = saved[COL.charges - 1] !== '' || saved[COL.dividends - 1] !== '';
     if (earned && !formula_(t, row, COL.profit) && cell_(t, row, COL.profit) === '') cells.push({ row, column: COL.profit, formula: `=SUM(F${row},E${row})` });
@@ -435,9 +445,31 @@
   }
 
   function hasMargin_(t) { return String(cell_(t, t.head, COL.available)).trim().toLowerCase() === AVAILABLE; }
-  function marginHeading_(t) {
-    if (t.values.some(r => (r[COL.available - 1] ?? '') !== '')) throw new Error('Column AF of Sheet1 has something in it, so nothing was saved. Margin available goes there.');
-    return [t.head, COL.available, 'Margin available'];
+  /** A heading's cell. The column has to be empty, so nothing of the owner's is written over. */
+  function heading_(t, column, name) {
+    if (t.values.some(r => (r[column - 1] ?? '') !== '')) throw new Error(`Column ${column === COL.lived ? 'AG' : 'AF'} of Sheet1 has something in it, so nothing was saved. ${name} goes there.`);
+    return [t.head, column, name];
+  }
+
+  /**
+   * Each month keeps the target it was lived by, so a new target leaves earlier months as they were. This month's row
+   * follows the setting; earlier months still without one get the old target just before it changes.
+   */
+  function targetCells_(t, limit) {
+    const now = nowId(t.zone), old = num_(setting_(t, LIMIT)), next = limit === undefined ? old : limit, kept = hasTargets_(t);
+    const months = block_(t, t.first, COL.date, t.lastRow - t.head, COL.lived)
+      .map((r, i) => ({ row: t.first + i, id: isDate(r[0]) ? monthId_(r[0]) : '', logged: num_(r[COL.loan - 1]) !== null && num_(r[COL.available - 1]) !== null, target: kept ? num_(r[COL.lived - 1]) : null }))
+      .filter(m => m.id);
+    const past = months.filter(m => m.id < now), since = past.findLastIndex(m => m.target !== null);
+    const cells = old === null || next === old ? [] : past.slice(since + 1).filter(m => m.logged).map(m => [m.row, COL.lived, old]);
+    const current = months.find(m => m.id === now);
+    if (current && current.target !== next) cells.push([current.row, COL.lived, next]);
+    if (cells.length && !kept) cells.push(heading_(t, COL.lived, 'Margin target'));
+    return cells;
+  }
+
+  function hasTargets_(t) {
+    return String(cell_(t, t.head, COL.lived)).trim().toLowerCase() === LIVED;
   }
   /** Settings sit under the projection inputs: a name and, beside it, its value. */
   function settingRow_(t, name) {
@@ -560,7 +592,7 @@
     const made = await fetchJSON(SHEETS, {
       properties: { title: 'Charts tracker', timeZone: zone, locale: 'en_CA' },
       sheets: [
-        { properties: { sheetId: 0, title: 'Sheet1', gridProperties: { rowCount: 200, columnCount: 32, frozenRowCount: 2 } } },
+        { properties: { sheetId: 0, title: 'Sheet1', gridProperties: { rowCount: 200, columnCount: 33, frozenRowCount: 2 } } },
         { properties: { sheetId: 1, title: 'DipFinder data', gridProperties: { rowCount: 20, columnCount: 12 } } }
       ]
     });
