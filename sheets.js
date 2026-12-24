@@ -10,16 +10,9 @@
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 
-  // The same layout Code.gs reads. Keep the two in step.
-  const ROOM = 5;
-  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, toBuy: 15, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32, lived: 33 };
-  const MONTH_FIELDS = ['loan', 'portfolio', 'rate', 'charges', 'dividends', 'available'];
-  // Margin health came later than the rest of the sheet, so its headings are added the first time something is saved.
-  const AVAILABLE = 'margin available', LIVED = 'margin target', LIMIT = 'margin limit', CHECKED = 'margin checked';
-  // Then the ticker, e.g. "color XEQT".
-  const COLOR = 'color ';
-  const PERIODS = ['1W', '1M', '3M', '6M', '1Y'];
-  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // What every cell means and what a save changes. Built into index.html from charts-app/src/lib/sheetRules.ts,
+  // which Code.gs uses too; this file only signs in, reads and writes the cells, and lays out a new sheet.
+  const RULES = SheetRules;
 
   const store = {
     get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
@@ -185,7 +178,7 @@
         const chosen = await pick();
         if (!chosen) return showSetup();
         useSheet(chosen);
-        try { await tables_(); } catch (e) { useSheet(null); throw e; }
+        try { await getCharts(); } catch (e) { useSheet(null); throw e; }
         await markMine(chosen.id);
         settle(); reload();
       });
@@ -266,360 +259,84 @@
     return meta;
   }
 
-  function pad(rows, width) { return (rows || []).map(r => { const out = r.slice(); while (out.length < width) out.push(''); return out; }); }
-
-  /** Reads all of Sheet1 at once, values and formulas both. */
-  async function tables_() {
-    const [m, values, formulas] = await Promise.all([
-      info(),
-      api(at() + '/values:batchGet', { query: { ranges: ['Sheet1', "'DipFinder data'!A4:F8"], valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' } }),
-      api(at() + '/values:batchGet', { query: { ranges: 'Sheet1', valueRenderOption: 'FORMULA' } })
-    ]);
-    const main = values.valueRanges[0].values || [], forms = formulas.valueRanges[0].values || [];
-    const width = Math.max(COL.lived, ...main.map(r => r.length), ...forms.map(r => r.length));
-    const t = { ...m, values: pad(main, width), formulas: pad(forms, width), dips: pad(values.valueRanges[1].values, 6) };
-    const head = t.values.findIndex(r => r[0] === 'Date') + 1;
-    if (!head) throw new Error('There is no "Date" heading in column A of Sheet1.');
-    return Object.assign(t, { head, first: head + 1, lastRow: t.values.length });
+  // Dates arrive as serial numbers. Column A and "margin checked" hold no other numbers.
+  function day(value) {
+    if (typeof value !== 'number') return null;
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86400000));
+    return isNaN(date) ? null : date.toISOString().slice(0, 10);
   }
-
-  function block_(t, row, column, rows, columns) {
-    return t.values.slice(row - 1, row - 1 + rows).map(r => r.slice(column - 1, column - 1 + columns));
-  }
-  function cell_(t, row, column) { return row > 0 && row <= t.values.length ? t.values[row - 1][column - 1] : ''; }
-  function formula_(t, row, column) {
-    const f = row > 0 && row <= t.formulas.length ? t.formulas[row - 1][column - 1] : '';
-    return typeof f === 'string' && f.startsWith('=') ? f : '';
-  }
-  // With serial numbers, dates arrive as plain numbers. Column A holds nothing else below the headings.
-  const isDate = v => typeof v === 'number';
-  function dayOf(serial) { return new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86400000)); }
-  function monthId_(serial) { const d = dayOf(serial); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
   function today(zone) {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
     return ['year', 'month', 'day'].map(type => parts.find(p => p.type === type).value).join('-');
   }
-  const nowId = zone => today(zone).slice(0, 7);
-  function isTicker_(r) { return typeof r[0] === 'string' && r[0] !== '' && !r[0].startsWith('#'); }
-  function newestLoan_(rows) { return rows.reduce((found, r) => num_(r[1]) === null ? found : r[1], null); }
-  function goalRow_(t, name) {
-    const i = block_(t, t.first, COL.goal, 2, 1).findIndex(r => r[0] === name);
-    return i < 0 ? 0 : t.first + i;
-  }
-  function amount_(value) {
-    if (typeof value !== 'number' || !isFinite(value) || value < 0) throw new Error('Please enter a number that is 0 or more.');
-    return value;
-  }
-  function target_(value) {
-    if (!(amount_(value) > 0 && value <= 1)) throw new Error('Each target must be above 0% and no more than 100%.');
-    return value;
-  }
-  function num_(value) { return typeof value === 'number' && isFinite(value) ? value : null; }
-  function cleanTicker(text) {
-    const ticker = String(text).trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9.]{0,9}$/.test(ticker)) throw new Error(`"${ticker}" is not a ticker. Use the letters the TSX lists it under, like XDIV.`);
-    return ticker;
+
+  async function values(ranges, how) {
+    const r = await api(at() + '/values:batchGet', { query: { ranges, valueRenderOption: how, dateTimeRenderOption: 'SERIAL_NUMBER' } });
+    return r.valueRanges.map(range => range.values || []);
   }
 
-  /** Each cell is { row, column } with value (null empties it) or formula. */
-  async function commit(cells) {
+  /** Reads all of Sheet1 at once, values and formulas both, the way SheetRules takes it. */
+  async function read() {
+    const [m, [main, dips], [formulas]] = await Promise.all([
+      info(), values(['Sheet1', "'DipFinder data'!A4:F8"], 'UNFORMATTED_VALUE'), values('Sheet1', 'FORMULA')
+    ]);
+    return { ...m, values: main, formulas, dips, day, today: today(m.zone) };
+  }
+
+  /** Writes what SheetRules says to change. Days go in as text: a number would show as one in an unformatted cell. */
+  async function write(t, changes) {
+    // An older sheet may be too narrow for the margin columns.
+    const width = Math.max(0, ...changes.map(c => c.column));
+    if (t.columns && t.columns < width) {
+      await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ appendDimension: { sheetId: t.sheetId, dimension: 'COLUMNS', length: width - t.columns } }] } });
+      meta = null; t.columns = width;
+    }
     const raw = [], typed = [], empty = [];
-    cells.forEach(c => {
+    changes.forEach(c => {
       const range = 'Sheet1!' + a1(c.row, c.column);
       if (c.formula) typed.push({ range, values: [[c.formula]] });
-      else if (c.value === null || c.value === undefined) empty.push(range);
-      else raw.push({ range, values: [[c.value]] });
+      else if (c.value === null) empty.push(range);
+      else raw.push({ range, values: [[c.day ?? c.value]] });
     });
     if (raw.length) await api(at() + '/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'RAW', data: raw } });
     if (typed.length) await api(at() + '/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: typed } });
     if (empty.length) await api(at() + '/values:batchClear', { method: 'POST', body: { ranges: empty } });
   }
 
-  /** Checks every cell before writing any, so a problem leaves the sheet as it was. */
-  function writable(t, cells) {
-    cells.forEach(([row, column]) => {
-      if (formula_(t, row, column)) throw new Error(`Cell ${a1(row, column)} holds a formula, so nothing was saved.`);
-    });
-    return cells.map(([row, column, value]) => ({ row, column, value }));
-  }
-
   /* ---------- What Code.gs offers the page ---------- */
 
-  async function getCharts() {
-    const t = await tables_(), height = t.lastRow - t.head;
+  async function getCharts() { return JSON.stringify(RULES.charts(await read())); }
 
-    const margin = hasMargin_(t), lived = hasTargets_(t);
-    const months = block_(t, t.first, COL.date, height, COL.lived)
-      .filter(r => isDate(r[0]))
-      .map(([date, loan, portfolio, rate, charges, dividends, profit, ...rest]) => {
-        const d = dayOf(date);
-        return {
-          id: monthId_(date), month: MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(),
-          loan: num_(loan), portfolio: num_(portfolio), rate: num_(rate), charges: num_(charges), dividends: num_(dividends),
-          profit: charges === '' && dividends === '' ? null : profit === '' ? (num_(charges) || 0) + (num_(dividends) || 0) : num_(profit),
-          available: margin ? num_(rest[COL.available - 8]) : null, target: lived ? num_(rest[COL.lived - 8]) : null
-        };
-      });
-
-    const inputs = Object.fromEntries(block_(t, t.first, COL.input, 8, 2).map(([name, value]) => [name, num_(value)]));
-    const ahead = { charges: inputs['charges/month'], dividends: inputs['dividends/month'], yield: inputs['yield on reinvested'],
-    targetYield: num_(cell_(t, t.first, 19)) }; // "avg yield at target", what new money earns once bought toward the targets
-
-    const checked = setting_(t, CHECKED);
-
-    const funds = block_(t, t.first, COL.ticker, ROOM, 8)
-      .filter(isTicker_)
-      .map(([ticker, price, units, total, , target, , payout]) => ({ ticker, price: num_(price), units: num_(units), total: num_(total), target: num_(target), payout: num_(payout), color: isColor_(setting_(t, COLOR + ticker)) ? setting_(t, COLOR + ticker) : null }));
-    const base = cell_(t, baseRow_(toBuy_(t)), COL.ticker) || null;
-
-    const held = new Set(funds.map(f => f.ticker));
-    const dips = t.dips
-      .filter(r => isTicker_(r) && held.has(r[0]))
-      .map(([ticker, ...changes]) => Object.assign({ ticker }, ...PERIODS.map((p, i) => ({ [p]: num_(changes[i]) }))));
-
-    const goals = block_(t, t.first, COL.goal, 2, 3)
-      .map(([name, target, current], i) => ({ name, target: num_(target), current: num_(current), typed: !formula_(t, t.first + i, COL.goalNow) }));
-
-    const side = block_(t, t.first, COL.goal, height, 3), start = side.findIndex(r => r[0] === 'loan from');
-    const tiers = (start < 0 ? [] : side.slice(start + 1))
-      .filter(r => num_(r[0]) !== null && num_(r[1]) !== null)
-      .map(([from, rate, name]) => ({ from, rate, name: String(name) }))
-      .sort((a, b) => a.from - b.from);
-
-    return JSON.stringify({
-      months, ahead, funds, base, dips, goals, tiers, thisMonth: nowId(t.zone), room: ROOM, period: String(cell_(t, t.head - 1, COL.goal)),
-      marginLimit: num_(setting_(t, LIMIT)), marginChecked: isDate(checked) ? dayOf(checked).toISOString().slice(0, 10) : checked || null
-    });
-  }
-
-  async function saveMonth(id, changes) {
-    const t = await tables_();
-    await commitWide_(t, await monthCells_(t, id, changes));
+  const saving = rule => async (...args) => {
+    const t = await read();
+    await write(t, rule(t, ...args));
     return getCharts();
-  }
-
-  async function saveMargin(id, { limit, ...month }) {
-    const t = await tables_();
-    const cells = limit === undefined ? [] : [...targetCells_(t, limit === null ? null : target_(limit)), ...settingCells_(t, LIMIT, limit)];
-    await commitWide_(t, await monthCells_(t, id, month, cells));
-    return getCharts();
-  }
-
-  /** Commits after adding the margin columns, which an older sheet may be too narrow for. */
-  async function commitWide_(t, cells) {
-    const width = Math.max(0, ...cells.map(c => c.column));
-    if (t.columns && t.columns < width) {
-      await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ appendDimension: { sheetId: t.sheetId, dimension: 'COLUMNS', length: width - t.columns } }] } });
-      meta = null;
-    }
-    await commit(cells);
-  }
-
-  async function monthCells_(t, id, changes, more = []) {
-    const rows = block_(t, t.first, COL.date, t.lastRow - t.head, COL.dividends);
-    const i = rows.findIndex(r => isDate(r[0]) && monthId_(r[0]) === id);
-    if (i < 0) throw new Error('That month is no longer in the sheet. Press Refresh and try again.');
-    const row = t.first + i, saved = rows[i].slice();
-
-    const cells = writable(t, Object.keys(changes).map(key => {
-      if (!MONTH_FIELDS.includes(key)) throw new Error('Unknown field: ' + key);
-      const value = changes[key] === null ? null : amount_(changes[key]);
-      saved[COL[key] - 1] = value === null ? '' : value;
-      return [row, COL[key], key === 'charges' && value ? -value : value]; // The sheet keeps charges negative.
-    }));
-
-    if ('available' in changes) {
-      if (!hasMargin_(t)) cells.push(...writable(t, [heading_(t, COL.available, 'Margin available')]));
-      // Only this month's figure says how fresh the card is.
-      if (changes.available !== null && id === nowId(t.zone)) {
-        cells.push(...writable(t, settingCells_(t, CHECKED, today(t.zone))));
-        if (!more.length) cells.push(...writable(t, targetCells_(t)));
-      }
-    }
-    cells.push(...writable(t, more));
-
-    const earned = saved[COL.charges - 1] !== '' || saved[COL.dividends - 1] !== '';
-    if (earned && !formula_(t, row, COL.profit) && cell_(t, row, COL.profit) === '') cells.push({ row, column: COL.profit, formula: `=SUM(F${row},E${row})` });
-    if (!earned && ('charges' in changes || 'dividends' in changes)) cells.push({ row, column: COL.profit, value: null });
-
-    const before = newestLoan_(rows), after = newestLoan_(rows.map((r, j) => j === i ? saved : r)), goal = goalRow_(t, 'Loan');
-    if (after !== null && after !== before && goal && !formula_(t, goal, COL.goalNow)) cells.push({ row: goal, column: COL.goalNow, value: after });
-    return cells;
-  }
-
-  function hasMargin_(t) { return String(cell_(t, t.head, COL.available)).trim().toLowerCase() === AVAILABLE; }
-  /** A heading's cell. The column has to be empty, so nothing of the owner's is written over. */
-  function heading_(t, column, name) {
-    if (t.values.some(r => (r[column - 1] ?? '') !== '')) throw new Error(`Column ${column === COL.lived ? 'AG' : 'AF'} of Sheet1 has something in it, so nothing was saved. ${name} goes there.`);
-    return [t.head, column, name];
-  }
-
-  /**
-   * Each month keeps the target it was lived by, so a new target leaves earlier months as they were. This month's row
-   * follows the setting; earlier months still without one get the old target just before it changes.
-   */
-  function targetCells_(t, limit) {
-    const now = nowId(t.zone), old = num_(setting_(t, LIMIT)), next = limit === undefined ? old : limit, kept = hasTargets_(t);
-    const months = block_(t, t.first, COL.date, t.lastRow - t.head, COL.lived)
-      .map((r, i) => ({ row: t.first + i, id: isDate(r[0]) ? monthId_(r[0]) : '', logged: num_(r[COL.loan - 1]) !== null && num_(r[COL.available - 1]) !== null, target: kept ? num_(r[COL.lived - 1]) : null }))
-      .filter(m => m.id);
-    const past = months.filter(m => m.id < now), since = past.findLastIndex(m => m.target !== null);
-    const cells = old === null || next === old ? [] : past.slice(since + 1).filter(m => m.logged).map(m => [m.row, COL.lived, old]);
-    const current = months.find(m => m.id === now);
-    if (current && current.target !== next) cells.push([current.row, COL.lived, next]);
-    if (cells.length && !kept) cells.push(heading_(t, COL.lived, 'Margin target'));
-    return cells;
-  }
-
-  function hasTargets_(t) {
-    return String(cell_(t, t.head, COL.lived)).trim().toLowerCase() === LIVED;
-  }
-  /** Settings sit under the projection inputs: a name and, beside it, its value. */
-  function settingRow_(t, name) {
-    const i = block_(t, t.first, COL.input, t.lastRow - t.head, 1).findIndex(r => r[0] === name);
-    return i < 0 ? 0 : t.first + i;
-  }
-  function setting_(t, name) {
-    const row = settingRow_(t, name);
-    return row ? cell_(t, row, COL.input + 1) : '';
-  }
-  function settingCells_(t, name, value) {
-    let row = settingRow_(t, name);
-    if (row) return [[row, COL.input + 1, value]];
-    const free = block_(t, t.first + 8, COL.input, t.lastRow - t.head - 8, 2).findIndex(r => r.join('') === '');
-    if (free < 0) throw new Error('There is no empty row under the projection inputs of Sheet1, so nothing was saved.');
-    row = t.first + 8 + free;
-    t.values[row - 1][COL.input - 1] = name; // Taken, for the next setting saved with this one.
-    return [[row, COL.input, name], [row, COL.input + 1, value]];
-  }
+  };
+  const saveMonth = saving(RULES.saveMonth), saveMargin = saving(RULES.saveMargin), saveGoals = saving(RULES.saveGoals);
 
   async function saveFunds(changes, added) {
-    const t = await tables_(), tickers = block_(t, t.first, COL.ticker, ROOM, 1).map(r => r[0]);
-    const cells = [], gone = [];
-    let base = 0;
-    Object.entries(changes).forEach(([ticker, c]) => {
-      const row = t.first + tickers.indexOf(ticker);
-      if (row < t.first) throw new Error(ticker + ' is no longer in the sheet. Press Refresh and try again.');
-      if ('units' in c) cells.push([row, COL.units, amount_(c.units)]);
-      if ('target' in c) cells.push([row, COL.target, target_(c.target)]);
-      if ('color' in c) cells.push(...settingCells_(t, COLOR + ticker, color_(c.color)));
-      if (c.base) base = row;
-      if (c.gone) {
-        gone.push(row);
-        const setting = settingRow_(t, COLOR + ticker);
-        if (setting) cells.push([setting, COL.input, null], [setting, COL.input + 1, null]);
-      }
-    });
-    if (added?.color) cells.push(...settingCells_(t, COLOR + cleanTicker(added.ticker), color_(added.color)));
-    const kept = tickers.map((ticker, i) => isTicker_([ticker]) ? t.first + i : 0).filter(row => row && !gone.includes(row));
-    if (gone.length && !kept.length) throw new Error('Keep at least one ticker.');
-    if (gone.includes(base || baseRow_(toBuy_(t)))) base = kept[0];
-    const checked = writable(t, cells);
-    const undo = added ? await addFund_(t, tickers, added) : null;
-    try { await commit(checked); } catch (e) { if (undo) await undo(); throw e; }
-    // An added row's formula isn't in t yet.
-    if (base) await commit(toBuy_(added ? await tables_() : t).map((formula, i) =>
-      baseRow_([formula]) && { row: t.first + i, column: COL.toBuy, formula: rebase_(formula, base) }).filter(Boolean));
-    if (gone.length) await api(at() + '/values:batchClear', { method: 'POST', body: { ranges: gone.map(row => `Sheet1!${a1(row, COL.ticker)}:${a1(row, COL.ticker + 8)}`) } });
+    const t = await read(), save = RULES.saveFunds(t, changes, added);
+    if (save.add) {
+      try {
+        await addFund(t, save.add);
+        await write(t, save.changes);
+      } catch (e) { await write(t, save.add.undo); throw e; }
+    } else await write(t, save.changes);
     return getCharts();
   }
 
-  /** A ticker's own colour, as #b9636d. */
-  function color_(value) {
-    if (!isColor_(value)) throw new Error('Each color must look like #b9636d.');
-    return value;
-  }
-  function isColor_(value) { return /^#[0-9a-f]{6}$/i.test(value); }
-
-  /** The row that "to buy" sizes every other fund against. 0 when the column holds something else. */
-  function baseRow_(formulas) {
-    return Number(formulas.map(f => /^=IF\(I\d+=\$I\$(\d+),"base",/.exec(f)).find(Boolean)?.[1]) || 0;
-  }
-  /** A "to buy" formula sized against another row. */
-  function rebase_(formula, row) { return formula.replace(/\$([ILN])\$\d+/g, `$$$1$$${row}`); }
-
-  function toBuy_(t) {
-    return Array.from({ length: ROOM }, (_, i) => formula_(t, t.first + i, COL.toBuy));
-  }
-
-  async function addFund_(t, tickers, added) {
-    const ticker = cleanTicker(added.ticker);
-    if (tickers.includes(ticker)) throw new Error(ticker + ' is already in your sheet.');
-    target_(added.target);
-    amount_(added.units);
-    const free = tickers.indexOf(''), from = tickers.findIndex(Boolean);
-    if (free < 0) throw new Error(`Your sheet has room for ${ROOM} tickers, and all ${ROOM} are in use.`);
-    const row = t.first + free, source = t.first + from;
-    if (block_(t, row, COL.ticker, 1, 9)[0].join('') !== '') throw new Error(`Row ${row} of the stocks table has something in it, so nothing was saved.`);
-
-    const span = `Sheet1!${a1(row, COL.ticker)}:${a1(row, COL.ticker + 8)}`;
-    const undo = () => api(at() + '/values:batchClear', { method: 'POST', body: { ranges: [span] } });
-    const grid = r => ({ sheetId: t.sheetId, startRowIndex: r - 1, endRowIndex: r, startColumnIndex: COL.ticker - 1, endColumnIndex: COL.ticker + 8 });
-    try {
-      if (from < 0) await commit(fundRow(row, t.first));
-      else await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ copyPaste: { source: grid(source), destination: grid(row), pasteType: 'PASTE_NORMAL' } }] } });
-      await commit([
-        { row, column: COL.ticker, value: ticker },
-        { row, column: COL.price, formula: `=GOOGLEFINANCE("TSE:"&I${row},"price")` },
-        { row, column: COL.units, value: added.units },
-        { row, column: COL.target, value: added.target }
-      ]);
-      // One ticker without a published payout would otherwise turn the average yield and the projections into errors.
-      const copied = await api(at() + '/values:batchGet', { query: { ranges: `Sheet1!P${row}:Q${row}`, valueRenderOption: 'FORMULA' } });
-      const wraps = ((copied.valueRanges[0].values || [])[0] || []).map((f, j) =>
-        typeof f === 'string' && f.startsWith('=') && !f.startsWith('=IFERROR(') ? { row, column: 16 + j, formula: `=IFERROR(${f.slice(1)},"")` } : null).filter(Boolean);
-      if (wraps.length) await commit(wraps);
-      let price = null;
-      for (let tries = 0; price === null && tries < 8; tries++) {
-        if (tries) await sleep(1500);
-        const r = await api(at() + '/values:batchGet', { query: { ranges: 'Sheet1!' + a1(row, COL.price), valueRenderOption: 'UNFORMATTED_VALUE' } });
-        price = num_(((r.valueRanges[0].values || [])[0] || [])[0]);
-      }
-      if (!price) throw new Error(`Google Finance has no TSX price for ${ticker}, so nothing was saved. Check the ticker, or try again in a minute.`);
-      await coverAllFunds_(t);
-    } catch (e) { await undo(); throw e; }
-    return undo;
-  }
-
-  const payout = r => `=IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Annual Dividend')]/div[contains(@class,'font-semibold')]"),1,1)),"[0-9.]+")),"")`;
-  const yieldOf = r => `=IFERROR(VALUE(INDEX(IMPORTXML("https://stockanalysis.com/quote/tsx/"&I${r}&"/dividend/","//main//div[starts-with(normalize-space(.),'Dividend Yield')]/div[contains(@class,'font-semibold')]"),1,1)),"")`;
-  /** One stocks row's formulas. The first fund in the table is the base the others are sized against. */
-  function fundRow(r, first) {
-    const last = first + ROOM - 1;
-    return [
-      { row: r, column: 12, formula: `=J${r}*K${r}` },
-      { row: r, column: 13, formula: `=IFERROR(L${r}/SUM($L$${first}:$L$${last}),0)` },
-      { row: r, column: 15, formula: `=IF(I${r}=$I$${first},"base",MAX(0,ROUND($L$${first}/$N$${first}*N${r}/J${r})-K${r}))` },
-      { row: r, column: 16, formula: payout(r) },
-      { row: r, column: 17, formula: yieldOf(r) }
-    ];
-  }
-
-  async function coverAllFunds_(t) {
-    const reinvested = block_(t, t.first, COL.input, 8, 1).findIndex(r => r[0] === 'yield on reinvested'), goal = goalRow_(t, 'Portfolio');
-    const last = t.first + ROOM - 1, cells = [];
-    [goal && [goal, COL.goalNow], reinvested >= 0 && [t.first + reinvested, COL.input + 1]].filter(Boolean).forEach(([row, column]) => {
-      const formula = formula_(t, row, column);
-      const whole = formula.replace(/^(=(?:SUM|AVERAGE)\(([LQ])(\d+):\2)(\d+)\)$/, (all, begin, l, first, end) =>
-        Number(first) === t.first && Number(end) < last ? begin + last + ')' : all);
-      if (whole !== formula) cells.push({ row, column, formula: whole });
-    });
-    if (cells.length) await commit(cells);
-  }
-
-  async function saveGoals(changes) {
-    const t = await tables_(), cells = [];
-    Object.entries(changes).forEach(([name, c]) => {
-      const row = goalRow_(t, name);
-      if (!row) throw new Error(name + ' is no longer in the goals table. Press Refresh and try again.');
-      if ('target' in c) {
-        if (!(amount_(c.target) > 0)) throw new Error('Each goal must be above 0.');
-        cells.push([row, COL.goalTarget, c.target]);
-      }
-      if ('current' in c) cells.push([row, COL.goalNow, amount_(c.current)]);
-    });
-    await commit(writable(t, cells));
-    return getCharts();
+  async function addFund(t, add) {
+    const grid = row => ({ sheetId: t.sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: add.column - 1, endColumnIndex: add.column - 1 + add.columns });
+    if (add.copyFrom) await api(at() + ':batchUpdate', { method: 'POST', body: { requests: [{ copyPaste: { source: grid(add.copyFrom), destination: grid(add.row), pasteType: 'PASTE_NORMAL' } }] } });
+    await write(t, add.changes);
+    const [[formulas = []]] = await values(`Sheet1!${a1(add.row, add.column)}:${a1(add.row, add.column + add.columns - 1)}`, 'FORMULA');
+    await write(t, add.corrections(formulas));
+    for (let tries = 0; tries < 8; tries++) {
+      if (tries) await sleep(1500);
+      const [[[price] = []]] = await values('Sheet1!' + a1(add.row, add.priceColumn), 'UNFORMATTED_VALUE');
+      if (price > 0) return;
+    }
+    throw new Error(add.noPrice);
   }
 
   /* ---------- A new sheet laid out the way the page reads it ---------- */
@@ -720,7 +437,7 @@
       format(box(0, 3, 30, 3, 30), 'mmm yyyy', 'DATE'), format(box(0, 4, 30, 10, 30), money),
       format(box(0, 5, 30, 5, 30), percent), format(box(0, 7, 30, 7, 30), percent), format(box(0, 10, 30, 10, 30), percent),
       format(box(1, 4, 2, 8, 7), '0.0%'),
-      { setDataValidation: { range: box(0, 1, 20, 1, 20), rule: { condition: { type: 'ONE_OF_LIST', values: PERIODS.map(userEnteredValue => ({ userEnteredValue })) }, showCustomUi: true, strict: true } } }
+      { setDataValidation: { range: box(0, 1, 20, 1, 20), rule: { condition: { type: 'ONE_OF_LIST', values: RULES.PERIODS.map(userEnteredValue => ({ userEnteredValue })) }, showCustomUi: true, strict: true } } }
     ];
     return { values, requests };
   }
