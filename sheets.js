@@ -12,10 +12,12 @@
 
   // The same layout Code.gs reads. Keep the two in step.
   const ROOM = 5;
-  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32, lived: 33 };
+  const COL = { date: 1, loan: 2, portfolio: 3, rate: 4, charges: 5, dividends: 6, profit: 7, ticker: 9, price: 10, units: 11, target: 14, toBuy: 15, goal: 20, goalTarget: 21, goalNow: 22, input: 29, available: 32, lived: 33 };
   const MONTH_FIELDS = ['loan', 'portfolio', 'rate', 'charges', 'dividends', 'available'];
   // Margin health came later than the rest of the sheet, so its headings are added the first time something is saved.
   const AVAILABLE = 'margin available', LIVED = 'margin target', LIMIT = 'margin limit', CHECKED = 'margin checked';
+  // Then the ticker, e.g. "color XEQT".
+  const COLOR = 'color ';
   const PERIODS = ['1W', '1M', '3M', '6M', '1Y'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -367,7 +369,8 @@
 
     const funds = block_(t, t.first, COL.ticker, ROOM, 8)
       .filter(isTicker_)
-      .map(([ticker, price, units, total, , target, , payout]) => ({ ticker, price: num_(price), units: num_(units), total: num_(total), target: num_(target), payout: num_(payout) }));
+      .map(([ticker, price, units, total, , target, , payout]) => ({ ticker, price: num_(price), units: num_(units), total: num_(total), target: num_(target), payout: num_(payout), color: isColor_(setting_(t, COLOR + ticker)) ? setting_(t, COLOR + ticker) : null }));
+    const base = cell_(t, baseRow_(toBuy_(t)), COL.ticker) || null;
 
     const held = new Set(funds.map(f => f.ticker));
     const dips = t.dips
@@ -384,7 +387,7 @@
       .sort((a, b) => a.from - b.from);
 
     return JSON.stringify({
-      months, ahead, funds, dips, goals, tiers, thisMonth: nowId(t.zone), room: ROOM, period: String(cell_(t, t.head - 1, COL.goal)),
+      months, ahead, funds, base, dips, goals, tiers, thisMonth: nowId(t.zone), room: ROOM, period: String(cell_(t, t.head - 1, COL.goal)),
       marginLimit: num_(setting_(t, LIMIT)), marginChecked: isDate(checked) ? dayOf(checked).toISOString().slice(0, 10) : checked || null
     });
   }
@@ -492,17 +495,51 @@
 
   async function saveFunds(changes, added) {
     const t = await tables_(), tickers = block_(t, t.first, COL.ticker, ROOM, 1).map(r => r[0]);
-    const cells = [];
+    const cells = [], gone = [];
+    let base = 0;
     Object.entries(changes).forEach(([ticker, c]) => {
       const row = t.first + tickers.indexOf(ticker);
       if (row < t.first) throw new Error(ticker + ' is no longer in the sheet. Press Refresh and try again.');
       if ('units' in c) cells.push([row, COL.units, amount_(c.units)]);
       if ('target' in c) cells.push([row, COL.target, target_(c.target)]);
+      if ('color' in c) cells.push(...settingCells_(t, COLOR + ticker, color_(c.color)));
+      if (c.base) base = row;
+      if (c.gone) {
+        gone.push(row);
+        const setting = settingRow_(t, COLOR + ticker);
+        if (setting) cells.push([setting, COL.input, null], [setting, COL.input + 1, null]);
+      }
     });
+    if (added?.color) cells.push(...settingCells_(t, COLOR + cleanTicker(added.ticker), color_(added.color)));
+    const kept = tickers.map((ticker, i) => isTicker_([ticker]) ? t.first + i : 0).filter(row => row && !gone.includes(row));
+    if (gone.length && !kept.length) throw new Error('Keep at least one ticker.');
+    if (gone.includes(base || baseRow_(toBuy_(t)))) base = kept[0];
     const checked = writable(t, cells);
     const undo = added ? await addFund_(t, tickers, added) : null;
     try { await commit(checked); } catch (e) { if (undo) await undo(); throw e; }
+    // An added row's formula isn't in t yet.
+    if (base) await commit(toBuy_(added ? await tables_() : t).map((formula, i) =>
+      baseRow_([formula]) && { row: t.first + i, column: COL.toBuy, formula: rebase_(formula, base) }).filter(Boolean));
+    if (gone.length) await api(at() + '/values:batchClear', { method: 'POST', body: { ranges: gone.map(row => `Sheet1!${a1(row, COL.ticker)}:${a1(row, COL.ticker + 8)}`) } });
     return getCharts();
+  }
+
+  /** A ticker's own colour, as #b9636d. */
+  function color_(value) {
+    if (!isColor_(value)) throw new Error('Each color must look like #b9636d.');
+    return value;
+  }
+  function isColor_(value) { return /^#[0-9a-f]{6}$/i.test(value); }
+
+  /** The row that "to buy" sizes every other fund against. 0 when the column holds something else. */
+  function baseRow_(formulas) {
+    return Number(formulas.map(f => /^=IF\(I\d+=\$I\$(\d+),"base",/.exec(f)).find(Boolean)?.[1]) || 0;
+  }
+  /** A "to buy" formula sized against another row. */
+  function rebase_(formula, row) { return formula.replace(/\$([ILN])\$\d+/g, `$$$1$$${row}`); }
+
+  function toBuy_(t) {
+    return Array.from({ length: ROOM }, (_, i) => formula_(t, t.first + i, COL.toBuy));
   }
 
   async function addFund_(t, tickers, added) {
