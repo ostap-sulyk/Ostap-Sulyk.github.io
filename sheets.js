@@ -307,21 +307,14 @@
 
   async function getCharts() { return JSON.stringify(RULES.charts(await read())); }
 
-  const saving = rule => async (...args) => {
-    const t = await read();
-    await write(t, rule(t, ...args));
-    return getCharts();
-  };
-  const saveMonth = saving(RULES.saveMonth), saveMargin = saving(RULES.saveMargin), saveGoals = saving(RULES.saveGoals);
-
-  async function saveFunds(changes, added) {
-    const t = await read(), save = RULES.saveFunds(t, changes, added);
-    if (save.add) {
+  async function save(changes) {
+    const t = await read(), plan = RULES.save(t, changes);
+    if (plan.add) {
       try {
-        await addFund(t, save.add);
-        await write(t, save.changes);
-      } catch (e) { await write(t, save.add.undo); throw e; }
-    } else await write(t, save.changes);
+        await addFund(t, plan.add);
+        await write(t, plan.changes);
+      } catch (e) { await write(t, plan.add.undo); throw e; }
+    } else await write(t, plan.changes);
     return getCharts();
   }
 
@@ -444,7 +437,7 @@
 
   /* ---------- The google.script.run the page already uses ---------- */
 
-  const offered = { getCharts, saveMonth, saveMargin, saveFunds, saveGoals };
+  const offered = { getCharts, save };
   function runner(ok = () => {}, bad = e => console.error(e)) {
     const r = {
       withSuccessHandler: f => runner(f, bad),
